@@ -606,22 +606,16 @@ function iniciarServidorMultimedia() {
       }
     }));
 
-    // Verificar que las carpetas existan
+    // Verificar que las carpetas del usuario existan. Las de build/ NO se crean:
+    // viven en la carpeta de instalación (Program Files en Windows), que es de
+    // solo lectura — intentarlo daba EPERM y la app no arrancaba. express.static
+    // y las rutas ya funcionan si no existen.
     if (!fs.existsSync(multimediaDir)) {
       fs.mkdirSync(multimediaDir, { recursive: true });
     }
 
-    if (!fs.existsSync(buildMultimediaDir)) {
-      fs.mkdirSync(buildMultimediaDir, { recursive: true });
-    }
-
-    // ✨ VERIFICAR QUE LAS CARPETAS DE FONDOS EXISTAN
     if (!fs.existsSync(fondosDir)) {
       fs.mkdirSync(fondosDir, { recursive: true });
-    }
-
-    if (!fs.existsSync(buildFondosDir)) {
-      fs.mkdirSync(buildFondosDir, { recursive: true });
     }
 
     // Contexto que reciben los módulos de servidor/rutas: getters en vivo (y

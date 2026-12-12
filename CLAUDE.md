@@ -622,6 +622,9 @@ El proyector carga desde **puertos diferentes** según el modo:
   Usar `obtenerRutaBase()` (userData). `eliminarMultimedia(id, { carpetas, carpetaMiniaturas })`
   en db.js borra solo por nombre dentro de las carpetas de multimedia de la app (nunca una ruta
   externa, ni si otro registro usa el mismo archivo) y también `thumb_{id}.jpg`.
+- **Nunca crear ni escribir nada dentro de `obtenerRutaRecursos()`** (`resources/build`): con la app
+  instalada "para todos" en Windows es `C:\Program Files\...`, de solo lectura. Un `mkdirSync` ahí al
+  arrancar dejaba la app sin abrir (EPERM, hasta la 0.5.2). El instalador no incluye `multimedia/`.
 - La ruta de `ffmpeg-static` debe reescribirse a `app.asar.unpacked` (main.js); si no, las
   miniaturas de video fallan en la app instalada con `spawn ENOTDIR`.
 - No deshabilitar `sandbox` en las ventanas de Electron.

@@ -1,3 +1,9 @@
+Version 0.5.3
+
+Correcciones
+- Windows: la app ya abre cuando se instala para todos los usuarios
+  (antes mostraba "Error Fatal ... EPERM" y no se podia usar)
+
 Version 0.5.2
 
 Nuevas funciones

@@ -1,6 +1,8 @@
 import {createContext, useContext, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {gsap} from "gsap";
 import {calcularEscalaFuente, CLASS_PX, calcularAjusteTexto} from "../utils/pantallaScale";
+import {formatoValido} from "../utils/textoRico";
+import TextoRico from "./TextoRico";
 
 // Config del proyector (incluye fontSize.parrafo elegido en Configuración) —
 // se provee una sola vez en PlantillaGSAP y se consume en useAutoFontSize,
@@ -184,7 +186,7 @@ function animarAlabanza(ctx, vel) {
   });
 }
 
-function EstructuraAlabanza({titulo, texto}) {
+function EstructuraAlabanza({titulo, texto, formato}) {
   const wrapRef = useRef(null);
   const textRef = useRef(null);
   const fontSizePx = useAutoFontSize(wrapRef, textRef, texto, titulo);
@@ -220,14 +222,18 @@ function EstructuraAlabanza({titulo, texto}) {
             className="plg-texto font-extrabold w-full"
             style={{fontSize: fontSizePx ? `${fontSizePx}px` : "clamp(2rem, 5vw, 6rem)"}}
           >
-            {partes.map((parte, i) =>
-              parte.trim() ? (
-                <span key={`palabra-${i}-${parte.slice(0, 6)}`} className="plg-palabra inline-block">
-                  {parte}
-                </span>
-              ) : (
-                parte
-              ),
+            {formatoValido(formato, texto) ? (
+              <TextoRico marcado={formato} palabraClassName="plg-palabra inline-block" />
+            ) : (
+              partes.map((parte, i) =>
+                parte.trim() ? (
+                  <span key={`palabra-${i}-${parte.slice(0, 6)}`} className="plg-palabra inline-block">
+                    {parte}
+                  </span>
+                ) : (
+                  parte
+                ),
+              )
             )}
           </p>
         </div>
@@ -297,7 +303,7 @@ function animarReflexion(ctx, vel) {
   });
 }
 
-function EstructuraReflexion({titulo, texto}) {
+function EstructuraReflexion({titulo, texto, formato}) {
   const wrapRef = useRef(null);
   const textRef = useRef(null);
   const fontSizePx = useAutoFontSize(wrapRef, textRef, texto, titulo);
@@ -325,7 +331,7 @@ function EstructuraReflexion({titulo, texto}) {
             className="plg-texto w-full"
             style={{fontSize: fontSizePx ? `${fontSizePx}px` : "clamp(1.6rem, 4vw, 4rem)"}}
           >
-            {texto}
+            {formatoValido(formato, texto) ? <TextoRico marcado={formato} /> : texto}
           </p>
         </div>
         <div
@@ -379,7 +385,7 @@ function animarEnsenanza(ctx, vel) {
   });
 }
 
-function EstructuraEnsenanza({titulo, texto}) {
+function EstructuraEnsenanza({titulo, texto, formato}) {
   const wrapRef = useRef(null);
   const textRef = useRef(null);
   const fontSizePx = useAutoFontSize(wrapRef, textRef, texto, titulo);
@@ -412,7 +418,7 @@ function EstructuraEnsenanza({titulo, texto}) {
             className="plg-texto font-semibold w-full text-left"
             style={{fontSize: fontSizePx ? `${fontSizePx}px` : "clamp(1.6rem, 4vw, 4rem)"}}
           >
-            {texto}
+            {formatoValido(formato, texto) ? <TextoRico marcado={formato} /> : texto}
           </p>
         </div>
       </div>
@@ -474,7 +480,7 @@ function animarEspecial(ctx, vel) {
   });
 }
 
-function EstructuraEspecial({titulo, texto}) {
+function EstructuraEspecial({titulo, texto, formato}) {
   const wrapRef = useRef(null);
   const textRef = useRef(null);
   const fontSizePx = useAutoFontSize(wrapRef, textRef, texto, titulo);
@@ -522,7 +528,7 @@ function EstructuraEspecial({titulo, texto}) {
             className="plg-texto font-semibold w-full"
             style={{fontSize: fontSizePx ? `${fontSizePx}px` : "clamp(1.6rem, 4vw, 4rem)"}}
           >
-            {texto}
+            {formatoValido(formato, texto) ? <TextoRico marcado={formato} /> : texto}
           </p>
         </div>
       </div>
@@ -594,7 +600,7 @@ function animarVibra(ctx, vel) {
   });
 }
 
-function EstructuraVibra({titulo, texto}) {
+function EstructuraVibra({titulo, texto, formato}) {
   const wrapRef = useRef(null);
   const textRef = useRef(null);
   const fontSizePx = useAutoFontSize(wrapRef, textRef, texto, titulo);
@@ -627,7 +633,7 @@ function EstructuraVibra({titulo, texto}) {
             className="plg-texto w-full"
             style={{fontSize: fontSizePx ? `${fontSizePx}px` : "clamp(2rem, 5vw, 6rem)"}}
           >
-            {texto}
+            {formatoValido(formato, texto) ? <TextoRico marcado={formato} /> : texto}
           </p>
         </div>
         <div
@@ -706,7 +712,7 @@ function animarGozo(ctx, vel) {
   });
 }
 
-function EstructuraGozo({titulo, texto}) {
+function EstructuraGozo({titulo, texto, formato}) {
   const wrapRef = useRef(null);
   const textRef = useRef(null);
   const fontSizePx = useAutoFontSize(wrapRef, textRef, texto, titulo);
@@ -758,7 +764,7 @@ function EstructuraGozo({titulo, texto}) {
             className="plg-texto w-full"
             style={{fontSize: fontSizePx ? `${fontSizePx}px` : "clamp(1.8rem, 4.5vw, 5.5rem)"}}
           >
-            {texto}
+            {formatoValido(formato, texto) ? <TextoRico marcado={formato} /> : texto}
           </p>
         </div>
         <div
@@ -795,6 +801,7 @@ const ESTRUCTURAS = {
 export default function PlantillaGSAP({
   titulo,
   texto,
+  formato = "",
   plantillaId = "ensenanza",
   config = {},
   configuracion = null,
@@ -888,7 +895,7 @@ export default function PlantillaGSAP({
         ref={containerRef}
         className="w-full h-full relative overflow-hidden flex items-center justify-center"
       >
-        <Estructura titulo={titulo} texto={texto} config={config} />
+        <Estructura titulo={titulo} texto={texto} formato={formato} config={config} />
       </div>
     </ConfigProyectorContext.Provider>
   );

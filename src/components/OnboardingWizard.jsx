@@ -18,8 +18,7 @@ const COLOR_PRESETS = [
 
 const PASOS = ["bienvenida", "iglesia", "himnario", "logo", "apariencia", "pantalla", "listo"];
 
-const inputCls =
-  "w-full px-3.5 py-2.5 bg-slate-800/60 border border-white/8 hover:border-white/15 focus:border-indigo-500/50 rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none transition-colors";
+const inputCls = "gv-input";
 
 export default function OnboardingWizard({onFinish}) {
   const [pasoIdx, setPasoIdx] = useState(0);
@@ -105,14 +104,8 @@ export default function OnboardingWizard({onFinish}) {
   const puedeAvanzar = paso !== "iglesia" || nombreIglesia.trim().length > 0;
 
   return (
-    <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 sm:p-6 bg-[#05060a]">
-      {/* Fondo decorativo */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-40 -left-32 size-[28rem] rounded-full bg-indigo-600/20 blur-3xl" />
-        <div className="absolute -bottom-40 -right-32 size-[28rem] rounded-full bg-violet-600/20 blur-3xl" />
-      </div>
-
-      <div className="relative w-full max-w-lg bg-slate-900/95 border border-white/10 rounded-3xl shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 sm:p-6 bg-gv-fondo">
+      <div className="relative w-full max-w-lg bg-gv-panel border border-gv-linea rounded-2xl shadow-2xl overflow-hidden">
         {/* Botón cerrar (omitir todo) */}
         {paso !== "listo" && (
           <button
@@ -132,7 +125,7 @@ export default function OnboardingWizard({onFinish}) {
             <div
               key={s}
               className={`h-1 flex-1 rounded-full transition-colors duration-300 ${
-                i <= pasoIdx ? "bg-indigo-500" : "bg-white/10"
+                i <= pasoIdx ? "bg-gv-acento" : "bg-white/10"
               }`}
             />
           ))}
@@ -142,11 +135,11 @@ export default function OnboardingWizard({onFinish}) {
           {/* ── Bienvenida ── */}
           {paso === "bienvenida" && (
             <div className="flex-1 flex flex-col items-center justify-center text-center gap-4">
-              <div className="size-20 rounded-3xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-900/40">
-                <IoSparkles className="text-3xl text-amber-200" />
+              <div className="size-16 rounded-2xl border border-white/10 bg-white/5 flex items-center justify-center">
+                <IoSparkles className="text-2xl text-gv-texto" />
               </div>
               <div>
-                <h1 className="text-2xl font-bold text-white mb-2">
+                <h1 className="text-2xl font-semibold tracking-tight text-white mb-2">
                   Bienvenido a GloryView
                 </h1>
                 <p className="text-sm text-slate-400 max-w-sm mx-auto leading-relaxed">
@@ -161,7 +154,7 @@ export default function OnboardingWizard({onFinish}) {
           {paso === "iglesia" && (
             <div className="flex-1 flex flex-col gap-4">
               <div>
-                <h2 className="text-lg font-bold text-white">Tu iglesia</h2>
+                <h2 className="text-lg font-semibold text-white">Tu iglesia</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Esto aparece en la pantalla de bienvenida del proyector.
                 </p>
@@ -212,7 +205,7 @@ export default function OnboardingWizard({onFinish}) {
           {paso === "himnario" && (
             <div className="flex-1 flex flex-col gap-4">
               <div>
-                <h2 className="text-lg font-bold text-white">Himnario de tu iglesia</h2>
+                <h2 className="text-lg font-semibold text-white">Himnario de tu iglesia</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Elegí el himnario en miskito que usan. Se muestra solo ese; Vida Cristiana está siempre.
                   Lo podés cambiar después en Configuración.
@@ -230,15 +223,15 @@ export default function OnboardingWizard({onFinish}) {
                       onClick={() => cambiarHimnario(h.id)}
                       className={`flex items-center justify-between gap-3 text-left rounded-xl border px-4 py-3.5 transition-colors ${
                         activo
-                          ? "border-indigo-400/60 bg-indigo-500/10"
-                          : "border-white/8 hover:border-white/20 bg-slate-800/40"
+                          ? "border-gv-acento/60 bg-gv-acento/10"
+                          : "border-gv-linea hover:border-gv-linea-fuerte bg-white/[0.03]"
                       }`}
                     >
                       <span>
                         <span className={`block text-sm font-semibold ${activo ? "text-white" : "text-slate-300"}`}>{h.nombre}</span>
                         <span className="block text-[11px] text-slate-500 mt-0.5">{h.himnos.length} himnos en miskito</span>
                       </span>
-                      {activo && <IoCheckmarkCircle className="text-indigo-300 text-lg shrink-0" />}
+                      {activo && <IoCheckmarkCircle className="text-gv-texto text-lg shrink-0" />}
                     </button>
                   );
                 })}
@@ -250,7 +243,7 @@ export default function OnboardingWizard({onFinish}) {
           {paso === "logo" && (
             <div className="flex-1 flex flex-col gap-4">
               <div>
-                <h2 className="text-lg font-bold text-white">Logo de la iglesia</h2>
+                <h2 className="text-lg font-semibold text-white">Logo de la iglesia</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Opcional, podés agregarlo más tarde desde Configuración.
                 </p>
@@ -268,7 +261,7 @@ export default function OnboardingWizard({onFinish}) {
                 onClick={() => fileInputRef.current?.click()}
                 className={`flex-1 min-h-[180px] rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-3 cursor-pointer transition-colors ${
                   dragLogo
-                    ? "border-indigo-400/70 bg-indigo-500/5"
+                    ? "border-gv-acento/70 bg-gv-acento/5"
                     : "border-white/10 hover:border-white/20"
                 }`}
               >
@@ -302,7 +295,7 @@ export default function OnboardingWizard({onFinish}) {
           {paso === "apariencia" && (
             <div className="flex-1 flex flex-col gap-4">
               <div>
-                <h2 className="text-lg font-bold text-white">Color de tu iglesia</h2>
+                <h2 className="text-lg font-semibold text-white">Color de tu iglesia</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Se usa en el nombre de la pantalla de bienvenida del proyector.
                 </p>
@@ -346,7 +339,7 @@ export default function OnboardingWizard({onFinish}) {
           {paso === "pantalla" && (
             <div className="flex-1 flex flex-col gap-4">
               <div>
-                <h2 className="text-lg font-bold text-white">Pantalla del proyector</h2>
+                <h2 className="text-lg font-semibold text-white">Pantalla del proyector</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Así se va a mostrar lo que proyectás durante el culto.
                 </p>
@@ -354,7 +347,7 @@ export default function OnboardingWizard({onFinish}) {
 
               <div className="flex-1 flex flex-col items-center justify-center gap-4 rounded-2xl bg-slate-950 border border-white/[0.06] p-6">
                 {detectando ? (
-                  <div className="animate-spin rounded-full size-8 border-b-2 border-indigo-400" />
+                  <div className="animate-spin rounded-full size-8 border-b-2 border-gv-suave" />
                 ) : monitores?.total >= 2 ? (
                   <>
                     <IoCheckmarkCircle className="text-4xl text-emerald-400" />
@@ -389,14 +382,14 @@ export default function OnboardingWizard({onFinish}) {
           {/* ── Listo ── */}
           {paso === "listo" && (
             <div className="flex-1 flex flex-col items-center justify-center text-center gap-4">
-              <div className="size-16 rounded-full bg-emerald-500/15 flex items-center justify-center">
-                <IoCheckmarkCircle className="text-3xl text-emerald-400" />
+              <div className="size-16 rounded-full border border-white/10 bg-white/5 flex items-center justify-center">
+                <IoCheckmarkCircle className="text-3xl text-gv-ok" />
               </div>
               <div>
-                <h1 className="text-xl font-bold text-white mb-1">¡Todo listo!</h1>
+                <h1 className="text-xl font-semibold text-white mb-1">¡Todo listo!</h1>
                 <p className="text-sm text-slate-400 max-w-xs mx-auto leading-relaxed">
                   Configuramos {nombreIglesia.trim() ? `"${nombreIglesia.trim()}"` : "tu iglesia"} en
-                  GloryView. Podés cambiar cualquier cosa después desde Configuración.
+                  GloryView. Puedes cambiar cualquier cosa después desde Configuración.
                 </p>
               </div>
             </div>
@@ -422,7 +415,7 @@ export default function OnboardingWizard({onFinish}) {
               type="button"
               onClick={() => finalizar(false)}
               disabled={guardando}
-              className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 rounded-xl text-sm font-semibold text-white transition-colors"
+              className="gv-btn gv-btn-primario !h-10 !px-5 !text-sm"
             >
               {guardando ? "Guardando…" : "Empezar a usar GloryView"}
             </button>
@@ -431,7 +424,7 @@ export default function OnboardingWizard({onFinish}) {
               type="button"
               onClick={siguiente}
               disabled={!puedeAvanzar}
-              className="flex items-center gap-1.5 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:hover:bg-indigo-600 rounded-xl text-sm font-semibold text-white transition-colors"
+              className="gv-btn gv-btn-primario !h-10 !px-5 !text-sm"
             >
               {paso === "bienvenida" ? "Comenzar" : "Continuar"}
               <IoArrowForward className="text-xs" />

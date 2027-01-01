@@ -81,6 +81,7 @@ const PersistentMediaPreview = () => {
     setDuration,
     seekSignal,
     proyectingMedia,
+    notificarFin,
     videoRef,
   } = useMediaPlayer();
 
@@ -228,7 +229,7 @@ const PersistentMediaPreview = () => {
         const state = data.info;
         if (state === 1 && !isPlaying) setIsPlaying(true);
         else if (state === 2 && isPlaying) setIsPlaying(false);
-        else if (state === 0) setIsPlaying(false);
+        else if (state === 0) notificarFin(); // terminó el video
       } catch {
         // no es un mensaje de YouTube
       }
@@ -237,7 +238,7 @@ const PersistentMediaPreview = () => {
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentMedia, isYoutube, isPlaying, setIsPlaying]);
+  }, [currentMedia, isYoutube, isPlaying, setIsPlaying, notificarFin]);
 
   // Corregir el drift entre la vista previa del escritorio y el proyector
   // (cada uno carga el archivo/YouTube por su cuenta). Solo aplica cuando
@@ -359,6 +360,7 @@ const PersistentMediaPreview = () => {
             }
           }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+          onEnded={notificarFin}
           onError={(e) => {
             console.error("❌ [PersistentMediaPreview] Error cargando video:", e);
           }}

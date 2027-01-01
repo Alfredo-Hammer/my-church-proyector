@@ -108,6 +108,7 @@ module.exports = function registrar(expressApp, ctx) {
 
       let payload;
       let canal;
+      let obs; // [tipo, datos] para el overlay de OBS, igual que al proyectar desde la compu
 
       if (item.tipo === 'himno') {
         const parrafos = Array.isArray(item.parrafos) ? item.parrafos : [];
@@ -119,6 +120,17 @@ module.exports = function registrar(expressApp, ctx) {
           origen: 'himno',
         };
         canal = 'mostrar-himno';
+        obs = ['himno', payload];
+      } else if (item.tipo === 'multimedia') {
+        // Video o imagen: el proyector solo acepta direcciones completas.
+        const url = ctx.toLocalhostUrl(item.url);
+        const tipo = String(item.tipoMedia || '').trim();
+        if (!url || !tipo) {
+          return res.status(400).json({ ok: false, error: 'El elemento no tiene archivo. Vuelva a agregarlo en la compu.' });
+        }
+        payload = { tipo, url, nombre: item.nombre || 'Multimedia' };
+        canal = 'mostrar-multimedia';
+        obs = ['multimedia', { media: { url, tipo, nombre: payload.nombre } }];
       } else {
         payload = {
           parrafo: item.texto || '',
@@ -127,6 +139,7 @@ module.exports = function registrar(expressApp, ctx) {
           origen: item.tipo === 'versiculo' ? 'biblia' : 'himno',
         };
         canal = 'mostrar-versiculo';
+        obs = ['biblia', payload];
       }
 
       const totalParrafos = item.tipo === 'himno' && Array.isArray(item.parrafos) ? item.parrafos.length : 1;
@@ -146,6 +159,8 @@ module.exports = function registrar(expressApp, ctx) {
       } else {
         ctx.proyectorWindow.webContents.send(canal, payload);
       }
+      require('../../ipc/partesProyector').reiniciarPartes();
+      ctx.actualizarObs(...obs);
 
       return res.json({ ok: true, itemIdx: idx, parrafoIdx: parIdx, totalItems: items.length, totalParrafos });
     } catch (error) {

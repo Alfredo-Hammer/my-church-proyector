@@ -35,7 +35,7 @@ function registrar({
       console.log("📤 [MAIN] Enviando himno a proyector existente:", himno.titulo);
       proyectorWindow.webContents.send("mostrar-himno", himno);
     }
-    actualizarObs('himno', {parrafo: himno.parrafo, titulo: himno.titulo, numero: himno.numero || '', origen: himno.origen || 'himno'});
+    actualizarObs('himno', {parrafo: himno.parrafo, titulo: himno.titulo, numero: himno.numero || '', origen: himno.origen || 'himno', parrafoFormato: himno.parrafoFormato || ''});
   });
 
   // Cerrar el proyector

@@ -35,6 +35,9 @@ export const NowPlayingProvider = ({children}) => {
       titulo: himno.titulo,
       numero: himno.numero,
       origen: "himno",
+      // Letra con formato (solo si esta diapositiva lo tiene); `parrafo` sigue
+      // siendo el texto plano para el OBS, el móvil y todo lo demás.
+      parrafoFormato: slide?.formato ?? "",
     });
   }, []);
 

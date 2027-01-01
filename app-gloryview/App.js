@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEvent } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,6 +13,7 @@ import {
   Animated,
   AppState,
   ActivityIndicator,
+  BackHandler,
   FlatList,
   Image,
   Keyboard,
@@ -34,6 +34,11 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import himnosData from './src/data/himnos.json';
 import vidaCristianaData from './src/data/vidacristiana.json';
 import librosBiblia from './src/data/librosBiblia';
+import { describirPantalla } from './src/utils/pantalla';
+import { normalizarPartes, pasoBiblia, tocarTarjeta } from './src/utils/pasoBiblia';
+import { BarraSecciones, Insignia } from './src/componentes/Navegacion';
+import VistaHimno, { contarParrafos, estrofaEnPantalla } from './src/componentes/VistaHimno';
+import VistaBiblia, { versoEnPantalla } from './src/componentes/VistaBiblia';
 
 const STORAGE_KEY_LAST_URL = 'gloryview:lastServerBaseUrl';
 const STORAGE_KEY_MULTIMEDIA_SESION = 'gloryview:multimediaSesion';
@@ -471,38 +476,9 @@ const conAlfa = (hex, a) => {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 };
 
-const saludoSegunHora = () => {
-  const h = new Date().getHours();
-  if (h < 12) return 'Buenos días';
-  if (h < 19) return 'Buenas tardes';
-  return 'Buenas noches';
-};
-
-const fechaLarga = () => {
-  try {
-    const t = new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
-    return t.charAt(0).toUpperCase() + t.slice(1);
-  } catch {
-    return '';
-  }
-};
-
-const InicioSaludo = ({ tablet }) => (
-  <View style={{ marginBottom: 16, marginTop: 2 }}>
-    <Text style={{ color: '#64748b', fontSize: 12, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase' }}>
-      {fechaLarga()}
-    </Text>
-    <Text style={{ color: '#f8fafc', fontSize: tablet ? 30 : 26, fontWeight: '800', marginTop: 4, letterSpacing: -0.4 }}>
-      {saludoSegunHora()}
-    </Text>
-    <Text style={{ color: '#94a3b8', fontSize: 14, marginTop: 2 }}>
-      ¿Qué vamos a proyectar hoy?
-    </Text>
-  </View>
-);
-
-// Tarjeta de estado: multimedia sonando › conectado › sin conexión
-const InicioEstado = ({ hayMedia, nombreMedia, proyectando, conectado, servidor, setSeccion }) => {
+// Aviso de arriba: solo cuando hay algo que atender (sonando › sin conexión).
+// Estar conectado ya lo dice el indicador ONLINE del encabezado.
+const InicioEstado = ({ hayMedia, nombreMedia, proyectando, conectado, setSeccion }) => {
   if (hayMedia && !!nombreMedia) {
     const color = proyectando ? '#f59e0b' : '#64748b';
     return (
@@ -528,28 +504,7 @@ const InicioEstado = ({ hayMedia, nombreMedia, proyectando, conectado, servidor,
     );
   }
 
-  if (conectado) {
-    return (
-      <Pressable
-        onPress={() => { Keyboard.dismiss(); setSeccion('conexion'); }}
-        style={({ pressed }) => [estilosInicio.estado, {
-          borderColor: conAlfa(INICIO_VERDE, 0.3),
-          backgroundColor: conAlfa(INICIO_VERDE, 0.08),
-        }, pressed && estilosInicio.presionado]}
-      >
-        <View style={[estilosInicio.estadoIcono, { backgroundColor: conAlfa(INICIO_VERDE, 0.16) }]}>
-          <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: INICIO_VERDE }} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[estilosInicio.estadoEtiqueta, { color: '#6ee7b7' }]}>Conectado</Text>
-          <Text style={estilosInicio.estadoTitulo} numberOfLines={1}>
-            {servidor ? `Proyector en ${servidor}` : 'Listo para proyectar'}
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={16} color="#475569" />
-      </Pressable>
-    );
-  }
+  if (conectado) return null;
 
   return (
     <Pressable
@@ -574,76 +529,47 @@ const InicioEstado = ({ hayMedia, nombreMedia, proyectando, conectado, servidor,
   );
 };
 
-// Tarjeta grande (Himnos, Biblia)
-const InicioDestacada = ({ item, setSeccion, alto }) => {
+// Tarjeta de sección: todas iguales. El color va solo en el ícono.
+const InicioTarjeta = ({ item, setSeccion, tablet }) => {
   const c = INICIO_ACENTOS[item.id];
+  const caja = tablet ? 76 : 50;
   return (
     <Pressable
       onPress={() => { Keyboard.dismiss(); setSeccion(item.id); }}
-      style={({ pressed }) => [{ flex: 1, height: alto, borderRadius: 20, overflow: 'hidden' }, pressed && estilosInicio.presionado]}
+      accessibilityRole="button"
+      accessibilityLabel={item.label}
+      style={({ pressed }) => [estilosInicio.tarjeta, pressed && estilosInicio.presionado]}
     >
-      <LinearGradient
-        colors={[conAlfa(c, 0.30), conAlfa(c, 0.08)]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={{ flex: 1, padding: 16, borderRadius: 20, borderWidth: 1, borderColor: conAlfa(c, 0.35), justifyContent: 'space-between' }}
-      >
-        <View style={[estilosInicio.iconoGrande, { backgroundColor: conAlfa(c, 0.22), borderColor: conAlfa(c, 0.45) }]}>
-          <Ionicons name={item.icon} size={24} color={c} />
-        </View>
-        <View>
-          <Text style={{ color: '#f8fafc', fontSize: 18, fontWeight: '800' }} numberOfLines={1}>{item.label}</Text>
-          <Text style={{ color: conAlfa(c, 0.95), fontSize: 12, fontWeight: '600', marginTop: 2 }} numberOfLines={1}>{item.detalle}</Text>
-        </View>
-        <Ionicons name="arrow-forward" size={16} color={conAlfa(c, 0.8)} style={{ position: 'absolute', top: 18, right: 16 }} />
-      </LinearGradient>
-    </Pressable>
-  );
-};
-
-// Tarjeta chica de grupo (ícono a la izquierda + texto)
-const InicioMosaico = ({ item, setSeccion }) => {
-  const c = INICIO_ACENTOS[item.id];
-  return (
-    <Pressable
-      onPress={() => { Keyboard.dismiss(); setSeccion(item.id); }}
-      style={({ pressed }) => [estilosInicio.mosaico, pressed && estilosInicio.presionado]}
-    >
-      <View style={[estilosInicio.iconoChico, { backgroundColor: conAlfa(c, 0.15), borderColor: conAlfa(c, 0.3) }]}>
-        <Ionicons name={item.icon} size={19} color={c} />
+      <View style={{
+        width: caja, height: caja, borderRadius: tablet ? 22 : 15,
+        alignItems: 'center', justifyContent: 'center', backgroundColor: conAlfa(c, 0.14),
+      }}>
+        <Ionicons name={item.icon} size={tablet ? 36 : 25} color={c} />
       </View>
-      <Text style={estilosInicio.mosaicoTitulo} numberOfLines={1}>{item.label}</Text>
-      <Text style={estilosInicio.mosaicoDetalle} numberOfLines={1}>{item.detalle}</Text>
+      <Text style={[estilosInicio.tarjetaTitulo, tablet && { fontSize: 19, marginTop: 14 }]} numberOfLines={1}>
+        {item.label}
+      </Text>
     </Pressable>
   );
 };
 
-// Filas de `cols` mosaicos, cada uno flex:1 (así no depende del padding del contenedor)
-const InicioGrupo = ({ titulo, items, setSeccion, cols, gap }) => {
+// Cuadrícula que reparte todo el alto disponible entre las filas. En pantallas
+// muy bajas cada fila conserva un alto mínimo y la página se desplaza.
+const InicioCuadricula = ({ items, setSeccion, cols, gap, tablet }) => {
   const filas = [];
   for (let i = 0; i < items.length; i += cols) filas.push(items.slice(i, i + cols));
   return (
-    <View style={{ marginTop: 22 }}>
-      <Text style={estilosInicio.grupoTitulo}>{titulo}</Text>
-      <View style={{ gap }}>
-        {filas.map((fila, fi) => (
-          <View key={fi} style={{ flexDirection: 'row', gap }}>
-            {fila.map((it) => <InicioMosaico key={it.id} item={it} setSeccion={setSeccion} />)}
-            {Array(cols - fila.length).fill(null).map((_, k) => <View key={`v${k}`} style={{ flex: 1 }} />)}
-          </View>
-        ))}
-      </View>
+    <View style={{ flex: 1, gap }}>
+      {filas.map((fila, fi) => (
+        <View key={fi} style={{ flex: 1, flexDirection: 'row', gap, minHeight: tablet ? 130 : 96 }}>
+          {fila.map((it) => (
+            <InicioTarjeta key={it.id} item={it} setSeccion={setSeccion} tablet={tablet} />
+          ))}
+        </View>
+      ))}
     </View>
   );
 };
-
-const InicioFooter = () => (
-  <View style={{ alignItems: 'center', paddingTop: 26, paddingBottom: 6 }}>
-    <Text style={{ color: '#334155', fontSize: 11, fontWeight: '600', letterSpacing: 0.4 }}>
-      GloryView · Alfredo Hammer
-    </Text>
-  </View>
-);
 
 const estilosInicio = StyleSheet.create({
   presionado: { opacity: 0.78, transform: [{ scale: 0.97 }] },
@@ -659,16 +585,47 @@ const estilosInicio = StyleSheet.create({
     backgroundColor: '#93c5fd', borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6,
   },
   botonConectarTexto: { color: '#0b1220', fontSize: 12, fontWeight: '800' },
-  iconoGrande: { width: 46, height: 46, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  iconoChico: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  grupoTitulo: { color: '#64748b', fontSize: 11, fontWeight: '800', letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 10 },
-  mosaico: {
-    flex: 1, minWidth: 0,
+  tarjeta: {
+    flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center',
     backgroundColor: 'rgba(30,41,59,0.45)', borderWidth: 1, borderColor: 'rgba(148,163,184,0.12)',
-    borderRadius: 16, paddingHorizontal: 13, paddingVertical: 13,
+    borderRadius: 20, padding: 10,
   },
-  mosaicoTitulo: { color: '#f1f5f9', fontSize: 13, fontWeight: '700', marginTop: 10, letterSpacing: -0.1 },
-  mosaicoDetalle: { color: '#64748b', fontSize: 11, marginTop: 1 },
+  tarjetaTitulo: { color: '#f1f5f9', fontSize: 14, fontWeight: '700', marginTop: 10, textAlign: 'center' },
+});
+
+// ════════════════════════════════════════════════════════════════════════
+// "EN PANTALLA": lo que el proyector muestra ahora, venga del celular o de la
+// compu (GET /api/proyector/estado).
+// ════════════════════════════════════════════════════════════════════════
+const BarraEnPantalla = ({ pantalla, partes, sinTexto }) => {
+  const d = describirPantalla(pantalla, partes);
+  const hayAlgo = Boolean(d.titulo || d.texto);
+  return (
+    <View style={[estilosPantalla.barra, hayAlgo && estilosPantalla.barraActiva]}>
+      <View style={estilosPantalla.fila}>
+        <View style={[estilosPantalla.punto, hayAlgo && { backgroundColor: INICIO_VERDE }]} />
+        <Text style={[estilosPantalla.etiqueta, hayAlgo && { color: '#6ee7b7' }]} numberOfLines={1}>
+          {hayAlgo ? `En pantalla · ${d.tipo}` : d.tipo}
+        </Text>
+        {!!d.parte && <Insignia texto={d.parte} />}
+      </View>
+      {!!d.titulo && <Text style={estilosPantalla.titulo} numberOfLines={1}>{d.titulo}</Text>}
+      {!sinTexto && !!d.texto && <Text style={estilosPantalla.texto} numberOfLines={2}>{d.texto}</Text>}
+    </View>
+  );
+};
+
+const estilosPantalla = StyleSheet.create({
+  barra: {
+    marginHorizontal: 18, marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, gap: 2,
+    borderRadius: 12, borderWidth: 1, borderColor: 'rgba(148,163,184,0.16)', backgroundColor: 'rgba(30,41,59,0.35)',
+  },
+  barraActiva: { borderColor: 'rgba(16,185,129,0.35)', backgroundColor: 'rgba(16,185,129,0.08)' },
+  fila: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  punto: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#64748b' },
+  etiqueta: { flex: 1, color: '#94a3b8', fontSize: 11, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase' },
+  titulo: { color: '#f8fafc', fontSize: 14, fontWeight: '700' },
+  texto: { color: '#cbd5e1', fontSize: 13, lineHeight: 18 },
 });
 
 export default function App() {
@@ -717,8 +674,11 @@ export default function App() {
   const [capitulo, setCapitulo] = useState('');
   const [versiculo, setVersiculo] = useState('');
   const [proyectandoBiblia, setProyectandoBiblia] = useState(false);
-  const [bibliaPreview, setBibliaPreview] = useState(null);
-  const [cargandoBibliaPreview, setCargandoBibliaPreview] = useState(false);
+  // Modo lejos: lo que el proyector muestra ahora de un versículo dividido
+  const PARTES_INICIAL = { parte: 1, total: 1, texto: '', referencia: '', textos: [] };
+  const [partesEnPantalla, setPartesEnPantalla] = useState(PARTES_INICIAL);
+  const [pantalla, setPantalla] = useState(null); // null = no se sabe (sin conexión)
+  const ignorarEstadoHastaRef = useRef(0);
   const [capitulosDisponibles, setCapitulosDisponibles] = useState([]);
   const [versiculosDisponibles, setVersiculosDisponibles] = useState([]);
   const [versiculosPorCapituloActual, setVersiculosPorCapituloActual] = useState([]);
@@ -856,12 +816,6 @@ export default function App() {
     const base = normalizarBaseUrl(serverBaseUrl);
     if (!base) return '';
     return `${base}/api/control/biblia/proyectar`;
-  }, [serverBaseUrl]);
-
-  const previewBibliaUrl = useMemo(() => {
-    const base = normalizarBaseUrl(serverBaseUrl);
-    if (!base) return '';
-    return `${base}/api/control/biblia/preview`;
   }, [serverBaseUrl]);
 
   const limpiarProyectorUrl = useMemo(() => {
@@ -1123,6 +1077,7 @@ export default function App() {
           numero: h?.numero ?? '',
           titulo: h?.titulo ?? '',
           parrafos: Array.isArray(h?.parrafos) ? h.parrafos : [],
+          diapositivas: h?.diapositivas,
           fuente: h?.fuente,
           id: h?.id,
           favorito: Boolean(h?.favorito),
@@ -1155,6 +1110,21 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seccion, tipo, conectado, himnosApiUrl]);
+
+  // Si el himno abierto se corrigió en la compu, mostrar la versión nueva sin
+  // tener que salir y volver a entrar.
+  useEffect(() => {
+    setHimnoSeleccionado((abierto) => {
+      if (!abierto?.id) return abierto;
+      const nuevo = catalogoHimnos.find((h) => h.id === abierto.id);
+      if (!nuevo || JSON.stringify([nuevo.parrafos, nuevo.diapositivas]) === JSON.stringify([abierto.parrafos, abierto.diapositivas])) {
+        return abierto;
+      }
+      // Las posiciones pueden haber cambiado: quitar la marca de "proyectando"
+      setParrafoProyectando(null);
+      return { ...abierto, parrafos: nuevo.parrafos, diapositivas: nuevo.diapositivas };
+    });
+  }, [catalogoHimnos]);
 
   // ✅ Auto-refresh: reflejar cambios del escritorio automáticamente
   useEffect(() => {
@@ -1698,8 +1668,7 @@ export default function App() {
       return;
     }
 
-    setCapitulo('');
-    setVersiculo('');
+    setCapitulosDisponibles([]);
     setVersiculosDisponibles([]);
     setVersiculosPorCapituloActual([]);
 
@@ -1734,70 +1703,9 @@ export default function App() {
     } else {
       setVersiculosDisponibles([]);
     }
-    setVersiculo('');
   }, [libroSeleccionado?.id, capitulo, versiculosPorCapituloActual]);
 
-  useEffect(() => {
-    let cancelado = false;
-
-    if (seccion !== 'biblia') {
-      setBibliaPreview(null);
-      setCargandoBibliaPreview(false);
-      return () => { };
-    }
-
-    if (!previewBibliaUrl || !libroSeleccionado?.id) {
-      setBibliaPreview(null);
-      setCargandoBibliaPreview(false);
-      return () => { };
-    }
-
-    const cap = Number(capitulo);
-    const ver = Number(versiculo);
-    if (!Number.isFinite(cap) || cap <= 0 || !Number.isFinite(ver) || ver <= 0) {
-      setBibliaPreview(null);
-      setCargandoBibliaPreview(false);
-      return () => { };
-    }
-
-    const timer = setTimeout(async () => {
-      setCargandoBibliaPreview(true);
-      try {
-        const res = await fetch(previewBibliaUrl, {
-          method: 'POST',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            libroId: libroSeleccionado.id,
-            capitulo: cap,
-            versiculo: ver,
-          }),
-        });
-
-        const json = await res.json().catch(() => null);
-        if (cancelado) return;
-        if (!res.ok || !json?.ok) {
-          setBibliaPreview(null);
-          return;
-        }
-
-        setBibliaPreview(json.data || null);
-      } catch {
-        if (!cancelado) setBibliaPreview(null);
-      } finally {
-        if (!cancelado) setCargandoBibliaPreview(false);
-      }
-    }, 280);
-
-    return () => {
-      cancelado = true;
-      clearTimeout(timer);
-    };
-  }, [seccion, previewBibliaUrl, libroSeleccionado?.id, capitulo, versiculo]);
-
-  const enviarVersiculo = async ({ cap, ver, parteInicial }) => {
+  const enviarVersiculo = async ({ cap, ver, parteInicial, textos }) => {
     if (!proyectorBibliaUrl) {
       setEstado({
         status: 'error',
@@ -1851,6 +1759,20 @@ export default function App() {
         status: 'success',
         message: `Enviado: ${libroSeleccionado.nombre} ${cap}:${ver}`,
       }));
+      // Marcar ya la parte tocada, sin esperar a que el proyector la informe
+      const parte = Number.isInteger(parteInicial) ? parteInicial : 1;
+      setPartesEnPantalla(textos?.length > 1
+        ? { ...PARTES_INICIAL, parte, total: textos.length, textos, texto: textos[parte - 1] }
+        : PARTES_INICIAL);
+      ignorarEstadoHastaRef.current = Date.now() + 2000;
+      setPantalla((prev) => prev && {
+        ...prev,
+        tipo: 'biblia',
+        origen: 'biblia',
+        titulo: libroSeleccionado.nombre,
+        numero: `${cap}:${ver}`,
+        parrafo: '',
+      });
     } catch (err) {
       const msg =
         err?.name === 'AbortError'
@@ -1863,12 +1785,105 @@ export default function App() {
     }
   };
 
-  const proyectarVersiculo = async () => {
+  const irBiblia = (libro, cap, ver) => {
     Keyboard.dismiss();
-    const cap = Number(capitulo);
-    const ver = Number(versiculo);
-    await enviarVersiculo({ cap, ver });
+    setLibroSeleccionado(libro || null);
+    setCapitulo(libro && cap ? String(cap) : '');
+    setVersiculo(libro && cap && ver ? String(ver) : '');
+    setBibliaBusqueda('');
+    setEstado((prev) => (prev.status === 'error' ? { ...prev, message: '' } : prev));
+    if (libro) {
+      setBibliaTabActivo(librosBiblia.findIndex((l) => l.id === libro.id) < 39 ? 'antiguo' : 'nuevo');
+    }
   };
+
+  // parteInicial: número de parte que se tocó, o 'ultima' al retroceder
+  const proyectarNumero = async (ver, parteInicial, textos) => {
+    Keyboard.dismiss();
+    setVersiculo(String(ver));
+    await enviarVersiculo({ cap: Number(capitulo), ver, parteInicial, textos });
+  };
+
+  const tocarVersiculo = (ver, parte, textos) => {
+    Keyboard.dismiss();
+    setVersiculo(String(ver));
+    return tocarTarjeta({
+      ver,
+      parte,
+      textos,
+      visto: versoEnPantalla(pantalla, libroSeleccionado, capitulo),
+      partes: partesEnPantalla,
+      proyectorAbierto: pantalla?.proyectorAbierto !== false,
+      moverParte: moverParteProyector,
+      proyectar: proyectarNumero,
+    });
+  };
+
+  // Direcciones de consulta de lo que se ve en el proyector
+  const consultaUrls = useMemo(() => {
+    if (!proyectorBibliaUrl) return null;
+    const raiz = proyectorBibliaUrl.replace(/\/api\/control\/biblia\/proyectar.*$/, '');
+    if (raiz === proyectorBibliaUrl) return null;
+    return { estado: `${raiz}/api/proyector/estado`, partes: `${raiz}/api/proyector/partes` };
+  }, [proyectorBibliaUrl]);
+
+  const leerPartes = (json) => {
+    const nuevo = normalizarPartes(json);
+    setPartesEnPantalla((prev) =>
+      prev.parte === nuevo.parte && prev.total === nuevo.total &&
+      prev.texto === nuevo.texto && prev.referencia === nuevo.referencia &&
+      prev.textos.join('\n') === nuevo.textos.join('\n')
+        ? prev
+        : nuevo,
+    );
+  };
+
+  // Consultar cada 1.5 s qué hay en pantalla (y en qué parte va un versículo
+  // dividido: la divide el proyector, y también la puede avanzar la compu).
+  // No en Conexión, donde la dirección se está escribiendo.
+  const enConexion = seccion === 'conexion';
+  useEffect(() => {
+    if (!consultaUrls || enConexion) return undefined;
+    let cancelado = false;
+    let timer = null;
+    // Con un PIN equivocado cada consulta cuenta como intento fallido y el
+    // servidor termina bloqueando el teléfono: si rechaza, no insistir.
+    let partesRechazadas = false;
+
+    const pedir = async (url) => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        const json = res.ok ? await res.json().catch(() => null) : null;
+        return { status: res.status, json };
+      } catch {
+        return { status: 0, json: null };
+      } finally {
+        clearTimeout(timeout);
+      }
+    };
+
+    const consultar = async () => {
+      const [estadoProyector, partes] = await Promise.all([
+        pedir(consultaUrls.estado),
+        partesRechazadas ? Promise.resolve({ json: null }) : pedir(consultaUrls.partes),
+      ]);
+      if (cancelado) return;
+      if (partes.status === 401 || partes.status === 429) partesRechazadas = true;
+      if (Date.now() >= ignorarEstadoHastaRef.current) {
+        leerPartes(partes.json);
+        const nuevo = estadoProyector.json?.ok ? estadoProyector.json : null;
+        setPantalla((prev) => (JSON.stringify(prev) === JSON.stringify(nuevo) ? prev : nuevo));
+      }
+      timer = setTimeout(consultar, 1500);
+    };
+    consultar();
+    return () => {
+      cancelado = true;
+      clearTimeout(timer);
+    };
+  }, [consultaUrls, enConexion, pinServidor]);
 
   // Modo lejos: si el versículo proyectado está dividido en partes, primero se
   // recorren las partes; solo en la primera/última se cambia de versículo.
@@ -1889,10 +1904,13 @@ export default function App() {
       if (!res.ok) return false;
       const json = await res.json().catch(() => null);
       if (json?.movido) {
+        // Una consulta que iba en camino traería la parte anterior
+        ignorarEstadoHastaRef.current = Date.now() + 1000;
+        leerPartes(json);
         setEstado((prev) => ({
           ...prev,
           status: 'success',
-          message: `Parte ${json.parte}/${json.total} · ${libroSeleccionado?.nombre || ''} ${capitulo}:${versiculo}`,
+          message: `Parte ${json.parte}/${json.total} · ${json.referencia || `${libroSeleccionado?.nombre || ''} ${capitulo}:${versiculo}`}`,
         }));
         return true;
       }
@@ -1904,33 +1922,90 @@ export default function App() {
     }
   };
 
-  const proyectarVersiculoAnterior = async () => {
+  // Versículo de la vista previa (0 = ninguno, o una cita que el capítulo no tiene)
+  const versoEnVista = (() => {
+    const ver = Number(versiculo) || 0;
+    return versiculosDisponibles.length && ver > versiculosDisponibles.length ? 0 : ver;
+  })();
+
+  const moverEnBiblia = (direccion) => {
     Keyboard.dismiss();
-    if (await moverParteProyector(-1)) return;
-    const cap = Number(capitulo);
-    const ver = Number(versiculo);
-    if (!Number.isFinite(ver) || ver <= 1) {
-      setEstado({ status: 'error', message: 'No hay versículo anterior.', payload: null });
-      return;
-    }
-    const nuevo = ver - 1;
-    setVersiculo(String(nuevo));
-    await enviarVersiculo({ cap, ver: nuevo, parteInicial: 'ultima' });
+    return pasoBiblia({
+      direccion,
+      hayPantalla: Boolean(pantalla),
+      visto: versoEnPantalla(pantalla, libroSeleccionado, capitulo),
+      enVista: versoEnVista,
+      totalVersos: versiculosDisponibles.length,
+      moverParte: moverParteProyector,
+      proyectar: proyectarNumero,
+    });
   };
 
-  const proyectarVersiculoSiguiente = async () => {
-    Keyboard.dismiss();
-    if (await moverParteProyector(1)) return;
-    const cap = Number(capitulo);
-    const ver = Number(versiculo);
-    if (!Number.isFinite(ver) || ver <= 0) {
-      setEstado({ status: 'error', message: 'Versículo inválido.', payload: null });
-      return;
-    }
-    const nuevo = ver + 1;
-    setVersiculo(String(nuevo));
-    await enviarVersiculo({ cap, ver: nuevo });
+  const estrofaActual = estrofaEnPantalla(
+    himnoSeleccionado,
+    pantalla,
+    parrafoProyectando?.titulo === String(himnoSeleccionado?.titulo || '') &&
+      String(parrafoProyectando?.numero ?? '') === String(himnoSeleccionado?.numero ?? '')
+      ? parrafoProyectando.index
+      : undefined,
+  );
+
+  const proyectarEstrofa = async (index) => {
+    const parrafo = String(himnoSeleccionado?.parrafos?.[index] || '');
+    if (!parrafo) return;
+    const titulo = String(himnoSeleccionado.titulo || '');
+    const numero = himnoSeleccionado.numero;
+    const ok = await enviarParrafo({ parrafo, titulo, numero, origen: tipo });
+    if (!ok) return;
+    setParrafoProyectando({ titulo, numero, index });
+    ignorarEstadoHastaRef.current = Date.now() + 2000;
+    setPantalla((prev) => prev && {
+      ...prev, tipo: 'himno', origen: tipo, titulo, numero: String(numero ?? ''), parrafo,
+    });
   };
+
+  const cerrarHimno = () => {
+    setHimnoSeleccionado(null);
+    setParrafoProyectando(null);
+    setEstado((prev) => (prev.status === 'error' ? { ...prev, message: '' } : prev));
+  };
+
+  // Barra de abajo. Tocar la sección en la que ya se está vuelve a su inicio.
+  const irASeccion = (id) => {
+    Keyboard.dismiss();
+    if (id === seccion) {
+      if (id === 'himnos') cerrarHimno();
+      if (id === 'biblia') irBiblia(null);
+    }
+    setSeccion(id);
+  };
+
+  // Botón "atrás" de Android: un paso atrás en vez de cerrar la app
+  const volverAtras = () => {
+    if (menuAbierto) { setMenuAbierto(false); return true; }
+    if (seccion === 'himnos' && himnoSeleccionado) { cerrarHimno(); return true; }
+    if (seccion === 'biblia' && libroSeleccionado) {
+      if (capitulo && versoEnVista) irBiblia(libroSeleccionado, capitulo);
+      else irBiblia(capitulo ? libroSeleccionado : null);
+      return true;
+    }
+    if (seccion !== 'inicio') { setSeccion('inicio'); return true; }
+    return false;
+  };
+  const volverAtrasRef = useRef(volverAtras);
+  volverAtrasRef.current = volverAtras;
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => volverAtrasRef.current());
+    return () => sub.remove();
+  }, []);
+
+  // Con el teclado abierto la barra de abajo le quita sitio a la búsqueda
+  const [tecladoAbierto, setTecladoAbierto] = useState(false);
+  useEffect(() => {
+    const ver = Keyboard.addListener('keyboardDidShow', () => setTecladoAbierto(true));
+    const ocultar = Keyboard.addListener('keyboardDidHide', () => setTecladoAbierto(false));
+    return () => { ver.remove(); ocultar.remove(); };
+  }, []);
 
   const fetchJsonTimeout = async (url, options = {}) => {
     const timeoutMs = options.timeoutMs ?? 12000;
@@ -1978,6 +2053,7 @@ export default function App() {
           numero: h?.numero ?? '',
           titulo: h?.titulo ?? '',
           parrafos: Array.isArray(h?.parrafos) ? h.parrafos : [],
+          diapositivas: h?.diapositivas,
           fuente: h?.fuente,
           id: h?.id,
           favorito: Boolean(h?.favorito),
@@ -3754,7 +3830,7 @@ export default function App() {
                   <View style={styles.drawerFooter}>
                     <View style={styles.drawerVersion}>
                       <Ionicons name="information-circle-outline" size={14} color="#64748b" style={{ marginRight: 6 }} />
-                      <Text style={styles.drawerVersionText}>Versión 1.1.0</Text>
+                      <Text style={styles.drawerVersionText}>Versión 1.2.0</Text>
                     </View>
                     <View style={styles.drawerDeveloper}>
                       <Ionicons name="code-slash" size={14} color="#64748b" style={{ marginRight: 6 }} />
@@ -3772,68 +3848,62 @@ export default function App() {
             </View>
           )}
 
+          {!!pantalla && seccion !== 'conexion' && (
+            <BarraEnPantalla
+              pantalla={pantalla}
+              partes={partesEnPantalla}
+              // En el himno abierto y en el capítulo el texto ya se ve resaltado
+              sinTexto={(seccion === 'himnos' && !!himnoSeleccionado) || (seccion === 'biblia' && !!capitulo)}
+            />
+          )}
+
           <View style={styles.content}>
             {seccion === 'inicio' && (() => {
               const isTablet = screenWidth >= 600;
-              const padH     = isTablet ? 22 : 16;
-              const gap      = isTablet ? 12 : 10;
-              const colsGrupo = isTablet ? 4 : 2;
+              const apaisado = screenWidth > screenHeight;
+              const gap      = isTablet ? 16 : 10;
 
-              const totalHimnos = (himnosData?.length || 0) + (vidaCristianaData?.length || 0);
-              const DESTACADAS = [
-                { id: 'himnos', label: 'Himnos', icon: 'musical-notes', detalle: totalHimnos ? `${totalHimnos} himnos` : 'Moravo · Vida Cristiana' },
-                { id: 'biblia', label: 'Biblia', icon: 'book', detalle: '66 libros · RVR60' },
-              ];
-              const SERVICIO = [
-                { id: 'presentaciones', label: 'Orden de Servicio', icon: 'list',      detalle: 'Programa del culto' },
-                { id: 'anuncios',       label: 'Anuncios',          icon: 'megaphone', detalle: 'Avisos de la semana' },
-                { id: 'diapositivas',   label: 'Diapositivas',      icon: 'images',    detalle: 'Presentaciones' },
-                { id: 'temporizador',   label: 'Temporizador',      icon: 'timer',     detalle: 'Cuenta regresiva' },
-              ];
-              const MEDIOS = [
-                { id: 'multimedia', label: 'Multimedia', icon: 'play-circle',   detalle: 'Videos y música' },
-                { id: 'fondos',     label: 'Fondos',     icon: 'image',         detalle: 'Fondo del proyector' },
-                { id: 'favoritos',  label: 'Favoritos',  icon: 'heart',         detalle: 'Tus guardados' },
-                { id: 'plantillas', label: 'Plantillas', icon: 'color-palette', detalle: 'Estilos animados' },
+              const SECCIONES = [
+                { id: 'himnos',         label: 'Himnos',            icon: 'musical-notes' },
+                { id: 'biblia',         label: 'Biblia',            icon: 'book' },
+                { id: 'presentaciones', label: 'Orden de Servicio', icon: 'list' },
+                { id: 'anuncios',       label: 'Anuncios',          icon: 'megaphone' },
+                { id: 'diapositivas',   label: 'Diapositivas',      icon: 'images' },
+                { id: 'temporizador',   label: 'Temporizador',      icon: 'timer' },
+                { id: 'multimedia',     label: 'Multimedia',        icon: 'play-circle' },
+                { id: 'fondos',         label: 'Fondos',            icon: 'image' },
+                { id: 'favoritos',      label: 'Favoritos',         icon: 'heart' },
+                { id: 'plantillas',     label: 'Plantillas',        icon: 'color-palette' },
               ];
 
               const proyectando = estadoReproduccion === 'playing';
               const enPausa     = estadoReproduccion === 'paused';
               const hayMedia    = proyectando || enPausa;
               const nombreMedia = String(multimediaActiva?.nombre || multimediaUltimaProyectada?.nombre || '');
-              // Sin `new URL()`: en React Native algunos getters no están implementados
-              const servidor = String(normalizarBaseUrl(serverBaseUrl) || '')
-                .replace(/^https?:\/\//i, '')
-                .replace(/\/.*$/, '');
+              const hayAviso    = (hayMedia && !!nombreMedia) || !conectado;
 
               return (
                 <ScrollView
                   style={{ flex: 1 }}
-                  contentContainerStyle={{ flexGrow: 1, paddingHorizontal: padH, paddingTop: 10, paddingBottom: 24, width: '100%', maxWidth: 1000, alignSelf: 'center' }}
+                  contentContainerStyle={{ flexGrow: 1, paddingTop: 12, paddingBottom: 4, gap, width: '100%', maxWidth: 1100, alignSelf: 'center' }}
                   showsVerticalScrollIndicator={false}
                 >
-                  <LinearGradient
-                    pointerEvents="none"
-                    colors={['rgba(99,102,241,0.10)', 'rgba(16,185,129,0.04)', 'transparent']}
-                    style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 260 }}
-                  />
-                  <InicioSaludo tablet={isTablet} />
-                  <InicioEstado
-                    hayMedia={hayMedia}
-                    nombreMedia={nombreMedia}
-                    proyectando={proyectando}
-                    conectado={conectado}
-                    servidor={servidor}
+                  {hayAviso && (
+                    <InicioEstado
+                      hayMedia={hayMedia}
+                      nombreMedia={nombreMedia}
+                      proyectando={proyectando}
+                      conectado={conectado}
+                      setSeccion={setSeccion}
+                    />
+                  )}
+                  <InicioCuadricula
+                    items={SECCIONES}
                     setSeccion={setSeccion}
+                    cols={apaisado ? 5 : 2}
+                    gap={gap}
+                    tablet={isTablet}
                   />
-                  <View style={{ flexDirection: 'row', gap, marginTop: 18 }}>
-                    {DESTACADAS.map((it) => (
-                      <InicioDestacada key={it.id} item={it} setSeccion={setSeccion} alto={isTablet ? 150 : 132} />
-                    ))}
-                  </View>
-                  <InicioGrupo titulo="Servicio" items={SERVICIO} setSeccion={setSeccion} cols={colsGrupo} gap={gap} />
-                  <InicioGrupo titulo="Medios" items={MEDIOS} setSeccion={setSeccion} cols={colsGrupo} gap={gap} />
-                  <InicioFooter />
                 </ScrollView>
               );
             })()}
@@ -3920,86 +3990,16 @@ export default function App() {
             {seccion === 'himnos' && (
               <View style={{ flex: 1, minHeight: 0 }}>
                 {himnoSeleccionado ? (
-                  <View style={[styles.card, { flex: 1, minHeight: 0 }]}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.sectionTitle} numberOfLines={1}>
-                        {himnoSeleccionado.numero}. {himnoSeleccionado.titulo}
-                      </Text>
-                      <View style={styles.row}>
-                        <Pressable
-                          onPress={() => toggleFavoritoHimno(himnoSeleccionado)}
-                          disabled={!conectado || !himnoSeleccionado?.id}
-                          style={({ pressed }) => [
-                            styles.iconButton,
-                            (!conectado || !himnoSeleccionado?.id) && styles.buttonDisabled,
-                            pressed && conectado && styles.buttonPressed,
-                          ]}
-                          hitSlop={8}
-                        >
-                          <Text style={[styles.iconButtonText, himnoSeleccionado?.favorito && styles.iconButtonTextActive]}>
-                            {himnoSeleccionado?.favorito ? '★' : '☆'}
-                          </Text>
-                        </Pressable>
-                        <Pressable
-                          onPress={() => {
-                            setHimnoSeleccionado(null);
-                            setParrafoProyectando(null);
-                          }}
-                          style={({ pressed }) => [
-                            styles.smallButton,
-                            pressed && styles.buttonPressed,
-                          ]}
-                        >
-                          <Text style={styles.smallButtonText}>Volver</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-
-                    <FlatList
-                      data={himnoSeleccionado.parrafos || []}
-                      keyExtractor={(item, index) => `${index}`}
-                      contentContainerStyle={styles.listContent}
-                      renderItem={({ item, index }) => {
-                        const isProyectando =
-                          parrafoProyectando?.titulo === String(himnoSeleccionado.titulo || '') &&
-                          String(parrafoProyectando?.numero ?? '') === String(himnoSeleccionado.numero ?? '') &&
-                          Number(parrafoProyectando?.index) === Number(index);
-
-                        return (
-                          <Pressable
-                            onPress={async () => {
-                              const ok = await enviarParrafo({
-                                parrafo: String(item || ''),
-                                titulo: String(himnoSeleccionado.titulo || ''),
-                                numero: himnoSeleccionado.numero,
-                                origen: tipo,
-                              });
-
-                              if (ok) {
-                                setParrafoProyectando({
-                                  titulo: String(himnoSeleccionado.titulo || ''),
-                                  numero: himnoSeleccionado.numero,
-                                  index,
-                                });
-                              }
-                            }}
-                            disabled={enviando}
-                            style={({ pressed }) => [
-                              styles.parrafoCard,
-                              isProyectando && styles.parrafoCardProyectando,
-                              pressed && styles.parrafoPressed,
-                              enviando && styles.buttonDisabled,
-                            ]}
-                          >
-                            <Text style={styles.parrafoText}>{String(item || '')}</Text>
-                            <Text style={styles.parrafoHint}>
-                              {enviando ? 'Enviando…' : 'Toca para proyectar'}
-                            </Text>
-                          </Pressable>
-                        );
-                      }}
-                    />
-                  </View>
+                  <VistaHimno
+                    himno={himnoSeleccionado}
+                    actual={estrofaActual}
+                    enviando={enviando}
+                    aviso={estado.status === 'error' ? estado.message : ''}
+                    puedeFavorito={conectado && Boolean(himnoSeleccionado.id)}
+                    onFavorito={() => toggleFavoritoHimno(himnoSeleccionado)}
+                    onVolver={cerrarHimno}
+                    onProyectar={proyectarEstrofa}
+                  />
                 ) : (
                   <View style={[styles.card, { flex: 1, minHeight: 0 }]}>
                     <Text style={styles.sectionTitle}>Himnos</Text>
@@ -4120,7 +4120,7 @@ export default function App() {
                             </Text>
                             <Text style={styles.itemMeta} numberOfLines={1}>
                               {Array.isArray(item.parrafos)
-                                ? `${item.parrafos.length} párrafos`
+                                ? `${contarParrafos(item)} párrafos`
                                 : '—'}
                             </Text>
                           </Pressable>
@@ -4270,321 +4270,37 @@ export default function App() {
             </Modal>
 
             {seccion === 'biblia' && (
-              <View style={{ flex: 1, minHeight: 0 }}>
-                <View style={[styles.card, { flex: 1, minHeight: 0 }]}>
-                  <Text style={styles.sectionTitle}>Biblia</Text>
-                  <Text style={styles.smallText}>
-                    Selecciona referencia y envía al proyector.
-                  </Text>
-
-                  {!libroSeleccionado ? (
-                    <>
-                      {/* Tabs para Antiguo y Nuevo Testamento */}
-                      <View style={styles.tabsContainer}>
-                        <Pressable
-                          onPress={() => {
-                            setBibliaTabActivo('antiguo');
-                            Keyboard.dismiss();
-                          }}
-                          style={({ pressed }) => [
-                            styles.tabButton,
-                            bibliaTabActivo === 'antiguo' && styles.tabButtonActive,
-                            pressed && styles.tabButtonPressed,
-                          ]}
-                        >
-                          <Text style={[
-                            styles.tabButtonText,
-                            bibliaTabActivo === 'antiguo' && styles.tabButtonTextActive,
-                          ]}>
-                            Antiguo Testamento
-                          </Text>
-                        </Pressable>
-
-                        <Pressable
-                          onPress={() => {
-                            setBibliaTabActivo('nuevo');
-                            Keyboard.dismiss();
-                          }}
-                          style={({ pressed }) => [
-                            styles.tabButton,
-                            bibliaTabActivo === 'nuevo' && styles.tabButtonActive,
-                            pressed && styles.tabButtonPressed,
-                          ]}
-                        >
-                          <Text style={[
-                            styles.tabButtonText,
-                            bibliaTabActivo === 'nuevo' && styles.tabButtonTextActive,
-                          ]}>
-                            Nuevo Testamento
-                          </Text>
-                        </Pressable>
-                      </View>
-
-                      <TextInput
-                        value={bibliaBusqueda}
-                        onChangeText={setBibliaBusqueda}
-                        placeholder="Buscar libro (ej: Juan)"
-                        placeholderTextColor="#7c7c7c"
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        style={styles.input}
-                      />
-
-                      <FlatList
-                        data={librosFiltrados}
-                        keyExtractor={(item) => item.id}
-                        keyboardDismissMode="on-drag"
-                        keyboardShouldPersistTaps="handled"
-                        contentContainerStyle={styles.listContent}
-                        renderItem={({ item }) => (
-                          <Pressable
-                            onPress={() => {
-                              Keyboard.dismiss();
-                              setLibroSeleccionado(item);
-                              setCapitulo('');
-                              setVersiculo('');
-                            }}
-                            style={({ pressed }) => [
-                              styles.himnoRow,
-                              pressed && styles.parrafoPressed,
-                            ]}
-                          >
-                            <Text style={styles.himnoTitle}>{item.nombre}</Text>
-                            <Text style={styles.himnoSub}>{item.id}</Text>
-                          </Pressable>
-                        )}
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <View style={styles.rowBetween}>
-                        <Text style={styles.sectionTitle} numberOfLines={1}>
-                          {libroSeleccionado.nombre}
-                          {capitulo && ` - Cap. ${capitulo}`}
-                        </Text>
-                        <Pressable
-                          onPress={() => {
-                            Keyboard.dismiss();
-                            if (capitulo) {
-                              setCapitulo('');
-                              setVersiculo('');
-                            } else {
-                              setLibroSeleccionado(null);
-                            }
-                          }}
-                          style={({ pressed }) => [
-                            styles.smallButton,
-                            pressed && styles.buttonPressed,
-                          ]}
-                        >
-                          <Text style={styles.smallButtonText}>
-                            {capitulo ? 'Cambiar Cap.' : 'Cambiar Libro'}
-                          </Text>
-                        </Pressable>
-                      </View>
-
-                      {/* Mostrar botones de capítulos si no hay capítulo seleccionado */}
-                      {!capitulo && (
-                        <>
-                          <Text style={styles.label}>Selecciona un capítulo:</Text>
-                          <ScrollView
-                            style={{ maxHeight: 280, marginTop: 8 }}
-                            showsVerticalScrollIndicator={true}
-                          >
-                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 4 }}>
-                              {capitulosDisponibles.map((numCap) => (
-                                <Pressable
-                                  key={numCap}
-                                  onPress={() => {
-                                    setCapitulo(String(numCap));
-                                    setVersiculo('');
-                                  }}
-                                  style={({ pressed }) => [
-                                    styles.bibliaButton,
-                                    pressed && styles.bibliaButtonPressed,
-                                  ]}
-                                >
-                                  <Text style={styles.bibliaButtonText}>
-                                    {numCap}
-                                  </Text>
-                                </Pressable>
-                              ))}
-                            </View>
-                          </ScrollView>
-                        </>
-                      )}
-
-                      {/* Mostrar botones de versículos si hay capítulo seleccionado */}
-                      {capitulo && (
-                        <>
-                          <Text style={styles.label}>Selecciona un versículo:</Text>
-                          <ScrollView
-                            style={{ maxHeight: 200, marginTop: 8 }}
-                            showsVerticalScrollIndicator={true}
-                          >
-                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 4 }}>
-                              {versiculosDisponibles.map((numVer) => (
-                                <Pressable
-                                  key={numVer}
-                                  onPress={() => {
-                                    setVersiculo(String(numVer));
-                                  }}
-                                  style={({ pressed }) => [
-                                    styles.bibliaButton,
-                                    versiculo === String(numVer) && styles.bibliaButtonActive,
-                                    pressed && styles.bibliaButtonPressed,
-                                  ]}
-                                >
-                                  <Text style={[
-                                    styles.bibliaButtonText,
-                                    versiculo === String(numVer) && styles.bibliaButtonTextActive,
-                                  ]}>
-                                    {numVer}
-                                  </Text>
-                                </Pressable>
-                              ))}
-                            </View>
-                          </ScrollView>
-
-                          <View style={{ marginTop: 12 }}>
-                            <Text style={styles.smallText}>
-                              Vista previa (anterior / actual / siguiente)
-                            </Text>
-
-                            {cargandoBibliaPreview && (
-                              <View style={[styles.row, { marginTop: 8 }]}>
-                                <ActivityIndicator color="#ffffff" />
-                                <Text style={styles.smallText}>Cargando…</Text>
-                              </View>
-                            )}
-
-                            {!!bibliaPreview && (
-                              <View style={{ marginTop: 8 }}>
-                                <View style={styles.bibliaPreviewCard}>
-                                  <Text style={styles.bibliaPreviewLabel}>Anterior</Text>
-                                  <Text style={styles.bibliaPreviewText}>
-                                    {bibliaPreview?.prev?.texto
-                                      ? `${bibliaPreview.prev.numero}. ${bibliaPreview.prev.texto}`
-                                      : '—'}
-                                  </Text>
-                                </View>
-
-                                <View style={[styles.bibliaPreviewCard, styles.bibliaPreviewCardCurrent]}>
-                                  <Text style={styles.bibliaPreviewLabel}>Actual</Text>
-                                  <Text style={styles.bibliaPreviewText}>
-                                    {bibliaPreview?.current?.texto
-                                      ? `${bibliaPreview.current.numero}. ${bibliaPreview.current.texto}`
-                                      : `${Number(versiculo) || ''}. No disponible`}
-                                  </Text>
-                                </View>
-
-                                <View style={styles.bibliaPreviewCard}>
-                                  <Text style={styles.bibliaPreviewLabel}>Siguiente</Text>
-                                  <Text style={styles.bibliaPreviewText}>
-                                    {bibliaPreview?.next?.texto
-                                      ? `${bibliaPreview.next.numero}. ${bibliaPreview.next.texto}`
-                                      : '—'}
-                                  </Text>
-                                </View>
-                              </View>
-                            )}
-                          </View>
-                        </>
-                      )}
-
-                      <View style={styles.formRow}>
-                        <Pressable
-                          onPress={proyectarVersiculoAnterior}
-                          style={({ pressed }) => [
-                            styles.buttonSecondaryCompact,
-                            { flex: 1 },
-                            pressed && styles.buttonPressed,
-                            proyectandoBiblia && styles.buttonDisabled,
-                          ]}
-                          disabled={proyectandoBiblia}
-                        >
-                          <Text style={styles.buttonSecondaryText}>Anterior</Text>
-                        </Pressable>
-
-                        <Pressable
-                          onPress={() => {
-                            const capNum = Number(capitulo);
-                            const verNum = Number(versiculo);
-                            toggleFavoritoBiblia({
-                              libroId: libroSeleccionado?.id,
-                              libroNombre: libroSeleccionado?.nombre,
-                              cap: capNum,
-                              ver: verNum,
-                              texto: bibliaPreview?.current?.texto || '',
-                            });
-                          }}
-                          disabled={!conectado || proyectandoBiblia}
-                          style={({ pressed }) => [
-                            styles.iconButton,
-                            (!conectado || proyectandoBiblia) && styles.buttonDisabled,
-                            pressed && conectado && styles.buttonPressed,
-                          ]}
-                          hitSlop={8}
-                        >
-                          {(() => {
-                            const capNum = Number(capitulo);
-                            const verNum = Number(versiculo);
-                            const id =
-                              libroSeleccionado?.id && Number.isFinite(capNum) && capNum > 0 && Number.isFinite(verNum) && verNum > 0
-                                ? `rv60:${libroSeleccionado.id}:${capNum}:${verNum}`
-                                : '';
-                            const fav = id ? favoritosBibliaIds.has(id) : false;
-                            return (
-                              <Text style={[styles.iconButtonText, fav && styles.iconButtonTextActive]}>
-                                {fav ? '★' : '☆'}
-                              </Text>
-                            );
-                          })()}
-                        </Pressable>
-
-                        <Pressable
-                          onPress={proyectarVersiculo}
-                          style={({ pressed }) => [
-                            styles.button,
-                            { flex: 1 },
-                            pressed && styles.buttonPressed,
-                            proyectandoBiblia && styles.buttonDisabled,
-                          ]}
-                          disabled={proyectandoBiblia}
-                        >
-                          {proyectandoBiblia ? (
-                            <View style={styles.row}>
-                              <ActivityIndicator color="#ffffff" />
-                              <Text style={styles.buttonText}>Enviando…</Text>
-                            </View>
-                          ) : (
-                            <Text style={styles.buttonText}>Proyectar</Text>
-                          )}
-                        </Pressable>
-
-                        <Pressable
-                          onPress={proyectarVersiculoSiguiente}
-                          style={({ pressed }) => [
-                            styles.buttonSecondaryCompact,
-                            { flex: 1 },
-                            pressed && styles.buttonPressed,
-                            proyectandoBiblia && styles.buttonDisabled,
-                          ]}
-                          disabled={proyectandoBiblia}
-                        >
-                          <Text style={styles.buttonSecondaryText}>Siguiente</Text>
-                        </Pressable>
-                      </View>
-
-                      {!conectado && (
-                        <Text style={styles.smallText}>
-                          Tip: ve a Conexión para confirmar el servidor.
-                        </Text>
-                      )}
-                    </>
-                  )}
-                </View>
-              </View>
+              <VistaBiblia
+                libros={librosBiblia}
+                libro={libroSeleccionado}
+                capitulo={capitulo}
+                versiculo={versiculo}
+                testamento={bibliaTabActivo}
+                busqueda={bibliaBusqueda}
+                capitulos={capitulosDisponibles}
+                capituloUrl={bibliaCapituloUrl}
+                dividirUrl={normalizarBaseUrl(serverBaseUrl) ? `${normalizarBaseUrl(serverBaseUrl)}/api/proyector/dividir` : ''}
+                pantalla={pantalla}
+                partes={partesEnPantalla}
+                enviando={proyectandoBiblia}
+                aviso={estado.status === 'error' ? estado.message : ''}
+                tablet={screenWidth >= 600}
+                favoritos={favoritosBibliaIds}
+                onTestamento={(id) => { setBibliaTabActivo(id); Keyboard.dismiss(); }}
+                onBusqueda={setBibliaBusqueda}
+                onIr={irBiblia}
+                onElegir={(ver) => setVersiculo(String(ver))}
+                onProyectar={tocarVersiculo}
+                onAnterior={() => moverEnBiblia(-1)}
+                onSiguiente={() => moverEnBiblia(1)}
+                onFavorito={(ver, texto) => conectado && toggleFavoritoBiblia({
+                  libroId: libroSeleccionado?.id,
+                  libroNombre: libroSeleccionado?.nombre,
+                  cap: Number(capitulo),
+                  ver,
+                  texto,
+                })}
+              />
             )}
 
             {seccion === 'multimedia' && (
@@ -5075,10 +4791,7 @@ export default function App() {
                                 (libroId ? { id: libroId, nombre: libroNombre || libroId } : null);
 
                               if (libro) {
-                                setLibroSeleccionado(libro);
-                                setBibliaBusqueda('');
-                                setCapitulo(Number.isFinite(cap) && cap > 0 ? String(cap) : '');
-                                setVersiculo(Number.isFinite(ver) && ver > 0 ? String(ver) : '');
+                                irBiblia(libro, cap > 0 ? cap : 0, ver > 0 ? ver : 0);
                                 setSeccion('biblia');
                               }
                             }}
@@ -5694,7 +5407,9 @@ export default function App() {
                                 ? `#${item.numeroHimno} ${item.tituloHimno || ''}`
                                 : item.tipo === 'versiculo'
                                   ? `${item.libroNombre || ''} ${item.capitulo}:${item.versiculo}`
-                                  : (item.texto || '').substring(0, 50) || 'Nota')
+                                  : item.tipo === 'multimedia'
+                                    ? item.nombre || 'Archivo'
+                                    : (item.texto || '').substring(0, 50) || 'Nota')
                             : 'Sin elementos'}
                           {totalParrafos > 1 ? ` · Estrofa ${parrafoOrdActivo + 1}/${totalParrafos}` : ''}
                         </Text>
@@ -5777,6 +5492,9 @@ export default function App() {
                         } else if (item?.tipo === 'versiculo') {
                           label = `${item.libroNombre || ''} ${item.capitulo}:${item.versiculo}`;
                           sub = (item.texto || '').substring(0, 60) + ((item.texto || '').length > 60 ? '…' : '');
+                        } else if (item?.tipo === 'multimedia') {
+                          label = item.nombre || 'Archivo';
+                          sub = item.tipoMedia === 'video' ? 'Video' : 'Imagen';
                         } else {
                           label = (item?.texto || '').substring(0, 50) || 'Nota';
                           sub = 'Nota / Separador';
@@ -5804,6 +5522,8 @@ export default function App() {
               </View>
             )}
           </View>
+
+          {!tecladoAbierto && <BarraSecciones seccion={seccion} onCambiar={irASeccion} />}
 
           {/* ── Modal Editor Orden de Servicio ─────────────────────────────── */}
           <Modal
@@ -5860,6 +5580,8 @@ export default function App() {
                       label = `#${it.numeroHimno} ${it.tituloHimno || ''}`;
                     } else if (it.tipo === 'versiculo') {
                       label = `${it.libroNombre || ''} ${it.capitulo}:${it.versiculo}`;
+                    } else if (it.tipo === 'multimedia') {
+                      label = it.nombre || 'Archivo';
                     } else {
                       label = (it.texto || '').substring(0, 50) || 'Nota';
                     }
@@ -5868,7 +5590,7 @@ export default function App() {
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text style={styles.itemTitle} numberOfLines={1}>{label}</Text>
                           <Text style={styles.itemMeta} numberOfLines={1}>
-                            {it.tipo === 'himno' ? (it.tipoHimno === 'vida' ? 'Vida Cristiana' : it.tipoHimno === 'personal' ? 'Personal' : 'Moravo') : it.tipo === 'versiculo' ? 'Versículo' : 'Nota'}
+                            {it.tipo === 'himno' ? (it.tipoHimno === 'vida' ? 'Vida Cristiana' : it.tipoHimno === 'personal' ? 'Personal' : 'Moravo') : it.tipo === 'versiculo' ? 'Versículo' : it.tipo === 'multimedia' ? (it.tipoMedia === 'video' ? 'Video' : 'Imagen') : 'Nota'}
                           </Text>
                         </View>
                         <View style={{ flexDirection: 'row', gap: 4 }}>
@@ -7026,21 +6748,6 @@ const styles = StyleSheet.create({
   himnoTitle: { color: '#ffffff', fontWeight: '700' },
   himnoSub: { color: '#94a3b8', marginTop: 4, fontSize: 12 },
 
-  bibliaPreviewCard: {
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.18)',
-    borderColor: 'rgba(255,255,255,0.08)',
-    borderWidth: 1,
-    marginBottom: 10,
-  },
-  bibliaPreviewCardCurrent: {
-    backgroundColor: 'rgba(99,102,241,0.15)',
-    borderColor: 'rgba(99,102,241,0.35)',
-  },
-  bibliaPreviewLabel: { color: '#94a3b8', fontSize: 12, fontWeight: '800', marginBottom: 6 },
-  bibliaPreviewText: { color: '#e2e8f0', lineHeight: 20 },
 
   bibliaButton: {
     minWidth: 50,

@@ -33,6 +33,10 @@ jobs:
       - name: Instalar dependencias
         run: npm install --legacy-peer-deps
 
+      # Si una prueba falla, la publicación se detiene aquí
+      - name: Pruebas
+        run: npm test
+
       - name: Compilar React (UI)
         run: npm run build
         env:
@@ -174,6 +178,10 @@ jobs:
 
       - name: Instalar dependencias
         run: npm install --legacy-peer-deps
+
+      # Si una prueba falla, la publicación se detiene aquí
+      - name: Pruebas
+        run: npm test
 
       - name: Compilar React (UI)
         run: npm run build

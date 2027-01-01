@@ -4,6 +4,9 @@ import vidacristianaData from "../data/vidacristiana.json";
 import {useNowPlaying} from "../contexts/NowPlayingContext";
 import {useHimnario} from "../utils/himnario";
 import PistaHimno from "../components/PistaHimno";
+import EditorTextoRico from "../components/EditorTextoRico";
+import TextoRico from "../components/TextoRico";
+import {aPlano, escaparMarcado, formatoValido, tieneFormato} from "../utils/textoRico";
 import {
   FaHeart,
   FaRegHeart,
@@ -66,6 +69,24 @@ function dividirEnSecciones(texto) {
   return texto.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
 }
 
+// Una diapositiva por sección (línea en blanco). Si el párrafo tiene formato
+// guardado (y corresponde a este texto), cada diapositiva lleva también su
+// marcado; el texto plano de siempre se conserva para todo lo demás.
+function armarSlides(parrafos, formatos) {
+  return parrafos.flatMap((texto, parrafoIdx) => {
+    const formato = formatos?.[parrafoIdx];
+    const conFormato = formatoValido(formato, texto);
+    const partes = dividirEnSecciones(conFormato ? formato : texto);
+    return partes.map((parte, slideIdx) => ({
+      parrafoIdx,
+      slideIdx,
+      texto: conFormato ? aPlano(parte) : parte,
+      formato: conFormato && tieneFormato(parte) ? parte : null,
+      total: partes.length,
+    }));
+  });
+}
+
 const HimnoDetalle = () => {
   const {id, numero} = useParams();
   const {state} = useLocation();
@@ -81,21 +102,17 @@ const HimnoDetalle = () => {
   // dbId: para himnos base del JSON guardados como copia personal en DB
   const [dbId, setDbId] = useState(id || null);
   const [editingParrafo, setEditingParrafo] = useState(null);
-  const [editText, setEditText] = useState("");
+  // Marcado (con formato) que se está editando, el que se cargó al abrir y un
+  // contador para recargar el editor (ej. "Original")
+  const [editMarcado, setEditMarcado] = useState("");
+  const [editInicial, setEditInicial] = useState("");
+  const [editClave, setEditClave] = useState(0);
   const [originalText, setOriginalText] = useState(null);
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
 
   const slides = useMemo(() => {
     if (!himno) return [];
-    return himno.parrafos.flatMap((texto, parrafoIdx) => {
-      const partes = dividirEnSecciones(texto);
-      return partes.map((slideTexto, slideIdx) => ({
-        parrafoIdx,
-        slideIdx,
-        texto: slideTexto,
-        total: partes.length,
-      }));
-    });
+    return armarSlides(himno.parrafos, himno.formatos);
   }, [himno]);
 
   const hayNewlinesExplicitos = himno?.parrafos?.some((p) => p.includes("\n\n")) ?? false;
@@ -205,7 +222,7 @@ const HimnoDetalle = () => {
           );
           if (hDB) {
             setDbId(hDB.id);
-            setHimno({...hBase, parrafos: hDB.letra});
+            setHimno({...hBase, parrafos: hDB.letra, formatos: hDB.letraFormato});
           } else {
             setHimno(hBase);
           }
@@ -218,6 +235,7 @@ const HimnoDetalle = () => {
               numero: himnoDB.numero,
               titulo: himnoDB.titulo,
               parrafos: himnoDB.letra,
+              formatos: himnoDB.letraFormato,
             });
             return;
           }
@@ -251,7 +269,12 @@ const HimnoDetalle = () => {
 
   const abrirEdicion = (parrafoIdx) => {
     if (!himno) return;
-    setEditText(himno.parrafos[parrafoIdx]);
+    const plano = himno.parrafos[parrafoIdx];
+    const formato = himno.formatos?.[parrafoIdx];
+    const inicial = formatoValido(formato, plano) ? formato : escaparMarcado(plano);
+    setEditInicial(inicial);
+    setEditMarcado(inicial);
+    setEditClave((k) => k + 1);
     setEditingParrafo(parrafoIdx);
     // Buscar texto original en el JSON para ofrecer restauración
     const jsonData = state?.tipo === "vidaCristiana" ? vidacristianaData : himnosData;
@@ -263,13 +286,20 @@ const HimnoDetalle = () => {
 
   const guardarEdicion = async () => {
     if (editingParrafo === null || !himno) return;
-    const textoNuevo = editText.trim();
-    if (!textoNuevo) return;
+    // El texto plano se calcula desde el marcado final: así siempre coinciden
+    const marcadoFinal = editMarcado.trim();
+    const textoNuevo = aPlano(marcadoFinal);
+    if (!textoNuevo.trim()) return;
     setGuardandoEdicion(true);
 
     const nuevosParrafos = himno.parrafos.map((p, i) =>
       i === editingParrafo ? textoNuevo : p,
     );
+    const nuevosFormatos = himno.parrafos.map((p, i) => {
+      if (i === editingParrafo) return tieneFormato(marcadoFinal) ? marcadoFinal : null;
+      return formatoValido(himno.formatos?.[i], p) ? himno.formatos[i] : null;
+    });
+    const letraFormato = nuevosFormatos.some(Boolean) ? nuevosFormatos : null;
 
     const fuenteKey =
       state?.tipo === "vidaCristiana" ? "vidaCristiana" : himnario.id;
@@ -281,6 +311,7 @@ const HimnoDetalle = () => {
           numero: himno.numero,
           titulo: himno.titulo,
           letra: nuevosParrafos,
+          letraFormato,
           favorito: favoritos.has(himno.numero),
           fuente: id ? "personal" : fuenteKey,
         });
@@ -291,6 +322,7 @@ const HimnoDetalle = () => {
           numero: himno.numero,
           titulo: himno.titulo,
           letra: nuevosParrafos,
+          letraFormato,
           favorito: false,
           fuente: fuenteKey,
         });
@@ -300,15 +332,7 @@ const HimnoDetalle = () => {
       }
 
       // Recalcular slides con el nuevo texto para sincronizar proyector y navegación
-      const nuevosSlides = nuevosParrafos.flatMap((texto, pIdx) => {
-        const partes = dividirEnSecciones(texto);
-        return partes.map((slideTexto, sIdx) => ({
-          parrafoIdx: pIdx,
-          slideIdx: sIdx,
-          texto: slideTexto,
-          total: partes.length,
-        }));
-      });
+      const nuevosSlides = armarSlides(nuevosParrafos, nuevosFormatos);
 
       // Ir al primer slide del párrafo editado
       const idxDestino = Math.max(
@@ -316,7 +340,7 @@ const HimnoDetalle = () => {
         nuevosSlides.findIndex((s) => s.parrafoIdx === editingParrafo),
       );
 
-      setHimno({...himno, parrafos: nuevosParrafos});
+      setHimno({...himno, parrafos: nuevosParrafos, formatos: nuevosFormatos});
       setHistorial([idxDestino]);
       setPosicionHistorial(0);
 
@@ -845,7 +869,11 @@ const HimnoDetalle = () => {
                 <div className="w-full max-w-5xl mx-auto min-h-0 flex flex-col">
                   <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-slate-700/40 via-slate-800/30 to-slate-700/20 shadow-inner shadow-black/30 px-5 sm:px-8 xl:px-12 py-5 xl:py-8 min-h-0 overflow-hidden flex items-center justify-center">
                     <p className="whitespace-pre-line text-center text-xl xl:text-2xl 2xl:text-3xl font-medium leading-relaxed xl:leading-loose text-white/93 tracking-wide drop-shadow-sm">
-                      {slides[selectedParrafo]?.texto ?? ""}
+                      {slides[selectedParrafo]?.formato ? (
+                        <TextoRico marcado={slides[selectedParrafo].formato} />
+                      ) : (
+                        slides[selectedParrafo]?.texto ?? ""
+                      )}
                     </p>
                   </div>
                 </div>
@@ -887,7 +915,7 @@ const HimnoDetalle = () => {
             if (e.target === e.currentTarget) setEditingParrafo(null);
           }}
         >
-          <div className="bg-[#0d1117] border border-white/12 rounded-2xl shadow-2xl w-full max-w-lg flex flex-col overflow-hidden">
+          <div className="bg-[#0d1117] border border-white/12 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-y-auto">
             {/* Header */}
             <div className="px-5 py-4 border-b border-white/8 flex items-start justify-between gap-3">
               <div>
@@ -919,23 +947,17 @@ const HimnoDetalle = () => {
               </button>
             </div>
 
-            {/* Textarea */}
+            {/* Editor con formato */}
             <div className="p-4">
-              <textarea
-                value={editText}
-                onChange={(e) => setEditText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setEditingParrafo(null);
-                  if (e.key === "Enter" && e.ctrlKey) {
-                    e.preventDefault();
-                    guardarEdicion();
-                  }
-                }}
-                rows={6}
-                placeholder="Escribe el texto del párrafo..."
-                className="w-full bg-slate-800/80 border border-white/10 focus:border-amber-500/50 rounded-xl px-4 py-3 text-sm text-white/90 placeholder-white/20 resize-none focus:outline-none transition-colors leading-relaxed font-medium"
+              <EditorTextoRico
+                key={editClave}
+                marcadoInicial={editInicial}
+                onChange={setEditMarcado}
+                onGuardar={guardarEdicion}
+                onCancelar={() => setEditingParrafo(null)}
               />
               <p className="text-[10px] text-white/20 mt-1.5">
+                Formato y alineación se aplican a lo que selecciones ·{" "}
                 <kbd className="px-1 py-0.5 rounded bg-white/6 border border-white/10 font-mono">
                   Ctrl+Enter
                 </kbd>{" "}
@@ -945,14 +967,22 @@ const HimnoDetalle = () => {
                 </kbd>{" "}
                 para cancelar
               </p>
+              <p className="text-[10px] text-white/25 mt-1">
+                La app móvil y la búsqueda siguen usando el texto sin formato; el formato se ve al proyectar desde esta computadora.
+              </p>
             </div>
 
             {/* Footer */}
             <div className="px-4 pb-4 flex items-center gap-2">
-              {originalText && originalText !== editText && (
+              {originalText && (originalText !== aPlano(editMarcado) || tieneFormato(editMarcado)) && (
                 <button
                   type="button"
-                  onClick={() => setEditText(originalText)}
+                  onClick={() => {
+                    const inicial = escaparMarcado(originalText);
+                    setEditInicial(inicial);
+                    setEditMarcado(inicial);
+                    setEditClave((k) => k + 1);
+                  }}
                   disabled={guardandoEdicion}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/8 text-xs text-white/50 hover:text-white/80 transition-colors disabled:opacity-40"
                   title="Restaurar el texto original del himno"
@@ -973,7 +1003,7 @@ const HimnoDetalle = () => {
                 <button
                   type="button"
                   onClick={guardarEdicion}
-                  disabled={guardandoEdicion || !editText.trim()}
+                  disabled={guardandoEdicion || !aPlano(editMarcado).trim()}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500/90 hover:bg-amber-500 disabled:opacity-40 disabled:cursor-not-allowed border border-amber-400/30 text-xs font-semibold text-white transition-all"
                 >
                   <FaSave className="text-[10px]" />

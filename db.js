@@ -45,6 +45,8 @@ for (const sql of [
   "ALTER TABLE himnos ADD COLUMN autor TEXT",
   "ALTER TABLE himnos ADD COLUMN categoria TEXT",
   "ALTER TABLE himnos ADD COLUMN fuente TEXT DEFAULT 'personal'",
+  // Formato de la letra (negrita, alineación…), aparte de `letra` que sigue siendo texto plano
+  "ALTER TABLE himnos ADD COLUMN letra_formato TEXT",
 ]) {
   try { db.prepare(sql).run(); } catch (error) { /* columna ya existe */ }
 }
@@ -399,8 +401,8 @@ function crearHimno(himno) {
     // HimnoDetalle.jsx (String(d.numero) === numeroDeLaURL) nunca vuelve
     // a encontrar el himno editado.
     const result = db.prepare(
-      'INSERT INTO himnos (numero, titulo, letra, autor, categoria, favorito, fuente) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(String(himno.numero), himno.titulo, himno.letra, himno.autor || '', himno.categoria || '', himno.favorito || 0, himno.fuente || 'personal');
+      'INSERT INTO himnos (numero, titulo, letra, autor, categoria, favorito, fuente, letra_formato) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(String(himno.numero), himno.titulo, himno.letra, himno.autor || '', himno.categoria || '', himno.favorito || 0, himno.fuente || 'personal', himno.letra_formato || null);
     return Number(result.lastInsertRowid);
   } catch (error) {
     console.error('Error al crear himno:', error);
@@ -414,6 +416,11 @@ function actualizarHimno(id, himno) {
     const result = db.prepare(
       'UPDATE himnos SET numero = ?, titulo = ?, letra = ?, autor = ?, categoria = ?, favorito = ?, fuente = ? WHERE id = ?'
     ).run(String(himno.numero), himno.titulo, himno.letra, himno.autor || '', himno.categoria || '', himno.favorito, himno.fuente || 'personal', id);
+    // El formato solo se toca si quien guarda lo manda (null = quitarlo). Las
+    // demás pantallas que editan el himno sin conocer el formato no lo borran.
+    if (himno.letra_formato !== undefined) {
+      db.prepare('UPDATE himnos SET letra_formato = ? WHERE id = ?').run(himno.letra_formato || null, id);
+    }
     return result.changes > 0;
   } catch (error) {
     console.error('Error al actualizar himno:', error);

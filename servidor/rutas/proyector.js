@@ -82,7 +82,7 @@ module.exports = function registrar(expressApp, ctx) {
   });
 
   // ✅ Modo lejos: pasar a la parte siguiente/anterior del versículo dividido
-  // Body: { direccion: 1 | -1 } → { ok, movido, parte, total }
+  // Body: { direccion: 1 | -1 } → { ok, movido, parte, total, texto, referencia }
   // movido:false = ya estaba en la primera/última parte → el móvil cambia de versículo.
   expressApp.post('/api/control/parte', (req, res) => {
     const partes = require('../../ipc/partesProyector');
@@ -91,7 +91,7 @@ module.exports = function registrar(expressApp, ctx) {
     return res.json({ ok: true, movido, ...partes.obtenerPartes() });
   });
 
-  // GET → { ok, parte, total }
+  // GET → { ok, parte, total, texto, referencia }
   expressApp.get('/api/proyector/partes', (_req, res) => {
     return res.json({ ok: true, ...require('../../ipc/partesProyector').obtenerPartes() });
   });
@@ -126,7 +126,12 @@ module.exports = function registrar(expressApp, ctx) {
         libroId: libroId.trim(),
         capitulo: cap,
         versiculo: ver,
-        parteInicial: req.body?.parteInicial === 'ultima' ? 'ultima' : undefined,
+        // 'ultima' o el número de parte que se tocó en el celular
+        parteInicial: req.body?.parteInicial === 'ultima'
+          ? 'ultima'
+          : Number.isInteger(req.body?.parteInicial) && req.body.parteInicial >= 1
+            ? req.body.parteInicial
+            : undefined,
       });
 
       return res.json({ ok: true });
@@ -134,6 +139,18 @@ module.exports = function registrar(expressApp, ctx) {
       console.error('❌ [MAIN] (API) Error control Biblia:', error);
       return res.status(500).json({ ok: false, error: error.message });
     }
+  });
+
+  // ✅ Modo lejos: cómo se dividirían unos versículos, sin proyectarlos
+  // Body: { textos: string[] (1 a 20) } → { ok, partes: string[][] | null }
+  // null = el proyector está cerrado (no hay pantalla con la cual medir).
+  expressApp.post('/api/proyector/dividir', async (req, res) => {
+    const textos = req.body?.textos;
+    const validos = Array.isArray(textos) && textos.length >= 1 && textos.length <= 20 &&
+      textos.every((t) => typeof t === 'string' && t.length <= 2000);
+    if (!validos) return res.status(400).json({ ok: false, error: 'textos inválidos' });
+    const partes = await require('../../ipc/partesProyector').dividirTextos(textos);
+    return res.json({ ok: true, partes });
   });
 
   // ✅ Vista previa Biblia (para mostrar anterior/actual/siguiente en la app móvil)

@@ -162,8 +162,9 @@ function AppContent() {
           titulo: nombreLibro,
           numero: `${capitulo}:${versiculo}`,
           origen: "biblia",
-          // Modo lejos: "anterior" desde el móvil entra por la última parte
-          ...(payload?.parteInicial === "ultima" ? {parteInicial: "ultima"} : {}),
+          // Modo lejos: "anterior" desde el móvil entra por la última parte, y
+          // tocar una parte en el celular entra por esa (número)
+          ...(payload?.parteInicial ? {parteInicial: payload.parteInicial} : {}),
         });
       } catch (error) {
         console.error("❌ [App] Error control Biblia:", error);
@@ -286,7 +287,7 @@ function MainLayout() {
       : `flex-1 min-h-0 overflow-y-auto bg-gray-800 p-2 lg:p-3 xl:p-4 2xl:p-5 ${paddingInferior}`;
 
   return (
-    <div className="flex h-screen">
+    <div className="flex h-screen font-ui">
       {mostrarOnboarding && (
         <OnboardingWizard onFinish={() => setMostrarOnboarding(false)} />
       )}

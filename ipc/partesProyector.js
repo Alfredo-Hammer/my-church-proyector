@@ -9,7 +9,10 @@
 //   ventana principal --invoke 'proyector-cambiar-parte' (±1)--> main --'cambiar-parte'--> proyector
 const { ipcMain } = require("electron");
 
-let estado = { parte: 1, total: 1 };
+// texto y referencia: lo que se ve ahora en pantalla; textos: todas las partes
+// (la app móvil las muestra para que el operador sepa en qué parte va).
+const ESTADO_INICIAL = { parte: 1, total: 1, texto: "", referencia: "", textos: [] };
+let estado = { ...ESTADO_INICIAL };
 let getProyectorWindowRef = () => null;
 let getMainWindowRef = () => null;
 
@@ -24,7 +27,18 @@ function notificarVentanaPrincipal() {
 // presionada antes de que el proyector termine de medir no mueve partes del
 // texto anterior. El proyector reporta el valor real enseguida.
 function reiniciarPartes() {
-  estado = { parte: 1, total: 1 };
+  estado = { ...ESTADO_INICIAL };
+  notificarVentanaPrincipal();
+}
+
+const recortar = (v) => (typeof v === "string" ? v.slice(0, 2000) : "");
+
+// Lo que reporta el proyector después de medir o cambiar de parte.
+function fijarPartes(info) {
+  const total = Math.max(1, Math.floor(Number(info?.total) || 1));
+  const parte = Math.min(total, Math.max(1, Math.floor(Number(info?.parte) || 1)));
+  const textos = Array.isArray(info?.textos) ? info.textos.slice(0, 12).map(recortar) : [];
+  estado = { parte, total, texto: recortar(info?.texto), referencia: recortar(info?.referencia), textos };
   notificarVentanaPrincipal();
 }
 
@@ -40,22 +54,43 @@ function cambiarParte(direccion) {
   if (nueva < 1 || nueva > estado.total) return false;
   const pw = getProyectorWindowRef();
   if (!vivo(pw)) return false;
-  estado = { ...estado, parte: nueva }; // optimista; el proyector confirma
+  estado = { ...estado, parte: nueva, texto: "" }; // optimista; el proyector confirma y manda el texto
   pw.webContents.send("cambiar-parte", d);
   notificarVentanaPrincipal();
   return true;
+}
+
+// Pregunta al proyector en cuántas partes se verían unos textos (lo mide con su
+// propia pantalla). null si está cerrado o no contesta.
+const consultas = new Map();
+let ultimaConsulta = 0;
+function dividirTextos(textos) {
+  const pw = getProyectorWindowRef();
+  if (!vivo(pw)) return Promise.resolve(null);
+  const id = ++ultimaConsulta;
+  return new Promise((resolve) => {
+    const terminar = (partes) => {
+      clearTimeout(espera);
+      consultas.delete(id);
+      resolve(partes);
+    };
+    const espera = setTimeout(() => terminar(null), 2000);
+    consultas.set(id, terminar);
+    pw.webContents.send("dividir-textos", { id, textos });
+  });
+}
+
+function recibirDivision(respuesta) {
+  const partes = respuesta?.partes;
+  consultas.get(respuesta?.id)?.(Array.isArray(partes) ? partes : null);
 }
 
 function registrar({ getProyectorWindow, getMainWindow }) {
   getProyectorWindowRef = getProyectorWindow;
   getMainWindowRef = getMainWindow;
 
-  ipcMain.on("proyector-partes", (_event, info) => {
-    const total = Math.max(1, Math.floor(Number(info?.total) || 1));
-    const parte = Math.min(total, Math.max(1, Math.floor(Number(info?.parte) || 1)));
-    estado = { parte, total };
-    notificarVentanaPrincipal();
-  });
+  ipcMain.on("proyector-partes", (_event, info) => fijarPartes(info));
+  ipcMain.on("proyector-division", (_event, respuesta) => recibirDivision(respuesta));
 
   // removeHandler primero: ipcMain.handle lanza si el canal ya tiene handler.
   ipcMain.removeHandler("proyector-cambiar-parte");
@@ -70,4 +105,4 @@ function registrar({ getProyectorWindow, getMainWindow }) {
   ipcMain.on("proyector-limpiar", reiniciarPartes);
 }
 
-module.exports = { registrar, cambiarParte, obtenerPartes, reiniciarPartes };
+module.exports = { registrar, cambiarParte, obtenerPartes, reiniciarPartes, fijarPartes, dividirTextos, recibirDivision };

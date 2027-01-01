@@ -91,6 +91,7 @@ try {
 }
 const os = require("os");
 const { spawn } = require("child_process");
+const { liberarPuerto } = require("./ipc/shared/liberarPuerto");
 const express = require("express");
 const cors = require("cors");
 const https = require("https");
@@ -328,6 +329,35 @@ function aplicarCSP(ventana) {
   });
 }
 
+// Las ventanas de la app tienen acceso a window.electron: si un enlace o una
+// redirección las llevara a una web externa, esa web heredaría ese acceso.
+// Por eso las ventanas nuevas se bloquean (los http/https se abren en el
+// navegador del sistema) y la ventana solo puede navegar dentro de su origen local.
+function protegerNavegacion(ventana) {
+  const esOrigenLocal = (url) => {
+    try {
+      const u = new URL(url);
+      return (u.hostname === 'localhost' || u.hostname === '127.0.0.1') && (u.port === '3000' || u.port === '3001');
+    } catch {
+      return false;
+    }
+  };
+  ventana.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const u = new URL(url);
+      if (u.protocol === 'https:' || u.protocol === 'http:') shell.openExternal(url);
+    } catch {
+      // URL inválida: se ignora
+    }
+    return { action: 'deny' };
+  });
+  const bloquearSiExterna = (event, url) => {
+    if (!esOrigenLocal(url)) event.preventDefault();
+  };
+  ventana.webContents.on('will-navigate', bloquearSiExterna);
+  ventana.webContents.on('will-redirect', bloquearSiExterna);
+}
+
 // ✨ BLOQUEADOR DE ANUNCIOS - Bloquea Google Ads y otros rastreadores
 function bloquearAnuncios(ventana) {
   const filtroAnuncios = {
@@ -419,9 +449,11 @@ function iniciarServidorMultimedia() {
     expressApp.use(seguridad.middleware);
 
     // Parsear JSON en el body de las peticiones
-    // ✨ Aumentar límites para videos grandes (500MB)
-    expressApp.use(express.json({ limit: '500mb' }));
-    expressApp.use(express.urlencoded({ extended: true, limit: '500mb' }));
+    // Las rutas HTTP solo reciben JSON pequeño (comandos, textos). Los archivos
+    // grandes entran por IPC, no por aquí: un límite de 500 MB permitía agotar
+    // la memoria con una sola petición.
+    expressApp.use(express.json({ limit: '10mb' }));
+    expressApp.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
     // ✨ Rutas para archivos escribibles (userData en producción)
     const rutaBase = obtenerRutaBase();
@@ -740,15 +772,7 @@ function iniciarServidorMultimedia() {
       if (err.code === 'EADDRINUSE') {
         console.warn(`⚠️ [Servidor] Puerto ${PORT} ocupado. Intentando liberar proceso anterior...`);
         writeLog(`⚠️ [Servidor] Puerto ${PORT} ocupado, intentando liberar...`);
-        const { exec } = require('child_process');
-
-        // En Windows: obtener el PID con netstat y matarlo con taskkill.
-        // La sintaxis "FOR /F ... %P" funciona en cmd.exe directo (no en batch file).
-        const killCmd = process.platform === 'win32'
-          ? `for /f "tokens=5" %P in ('netstat -ano ^| findstr LISTENING ^| findstr :${PORT}') do taskkill /PID %P /F`
-          : `lsof -ti:${PORT} | xargs kill -9`;
-
-        exec(killCmd, { shell: true }, (killErr) => {
+        liberarPuerto(PORT).then(() => null, (e) => e).then((killErr) => {
           if (killErr) {
             console.warn('[Servidor] No se pudo liberar el puerto:', killErr.message);
             writeLog(`⚠️ [Servidor] No se pudo liberar puerto: ${killErr.message}`);
@@ -870,6 +894,7 @@ let timerIntervalServidor = null;
 const obsEstado = {
   tipo: 'vacio', // 'vacio' | 'himno' | 'biblia' | 'anuncio' | 'temporizador' | 'multimedia'
   parrafo: '', titulo: '', numero: '', origen: '',
+  parrafoFormato: '', // letra con formato (marcado) de la diapositiva de un himno; '' si no tiene
   segundos: 0, total: 0, mensaje: '', terminado: false,
   fondo: null, // {url, tipo} | null — fondo específico del contenido actual (ej. temporizador)
   media: null, // {url, tipo, nombre} | null — multimedia proyectada (tipo: 'imagen'|'video'|'youtube')
@@ -885,6 +910,7 @@ const actualizarObs = (tipo, datos = {}) => {
   Object.assign(obsEstado, {
     tipo,
     parrafo: '', titulo: '', numero: '', origen: '',
+    parrafoFormato: '',
     segundos: 0, total: 0, mensaje: '', terminado: false,
     fondo: null,
     media: null,
@@ -1061,6 +1087,7 @@ function createMainWindow() {
 
   // ✨ APLICAR CSP Y BLOQUEADOR DE ANUNCIOS
   aplicarCSP(mainWindow);
+  protegerNavegacion(mainWindow);
   bloquearAnuncios(mainWindow);
 
   // Remover "Electron/xx" del User-Agent para que YouTube y otros servicios no lo bloqueen
@@ -1696,6 +1723,7 @@ function createProyectorWindow() {
 
   // ✨ APLICAR CSP Y BLOQUEADOR DE ANUNCIOS AL PROYECTOR
   aplicarCSP(proyectorWindow);
+  protegerNavegacion(proyectorWindow);
   bloquearAnuncios(proyectorWindow);
 
   proyectorWindow.setMenuBarVisibility(false);
@@ -2130,14 +2158,10 @@ app.whenReady().then(async () => {
       try {
         // En Windows, intentar liberar el puerto primero
         if (process.platform === 'win32') {
-          const { exec } = require('child_process');
           writeLog("Windows detectado - intentando liberar puerto 3001...");
-          await new Promise((resolve) => {
-            exec(`FOR /F "tokens=5" %P IN ('netstat -ano ^| findstr :3001') DO taskkill /PID %P /F`, () => {
-              // Ignorar errores (si no hay proceso ocupando el puerto, el comando falla normalmente)
-              setTimeout(resolve, 500);
-            });
-          });
+          // Los errores se ignoran: si nadie ocupa el puerto no hay nada que liberar.
+          await liberarPuerto(3001).catch(() => {});
+          await new Promise((resolve) => setTimeout(resolve, 500));
         }
 
         // Iniciar servidor Express

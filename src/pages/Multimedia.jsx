@@ -1,4 +1,4 @@
-import React, {useState, useEffect} from "react";
+import React, {useState, useEffect, useRef} from "react";
 import {useMediaPlayer} from "../contexts/MediaPlayerContext";
 import {
   FaUpload,
@@ -28,7 +28,49 @@ import {
   FaEye,
   FaCopy,
   FaYoutube,
+  FaStepBackward,
+  FaStepForward,
+  FaListUl,
 } from "react-icons/fa";
+
+// Los avisos llevan nombres de archivo, títulos y errores escritos por el usuario
+// o por servicios externos: se escapa todo y solo se permiten las etiquetas de
+// formato que usan los propios mensajes (<strong> y saltos de línea).
+const mensajeSeguro = (mensaje) =>
+  String(mensaje ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/&lt;(\/?)strong&gt;/gi, "<$1strong>")
+    .replace(/&lt;br\s*\/?&gt;/gi, "<br/>");
+
+const Interruptor = ({activo, onChange, etiqueta, descripcion}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={activo}
+    onClick={() => onChange(!activo)}
+    className="flex items-center gap-3 text-left"
+  >
+    <span
+      className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+        activo ? "bg-teal-500" : "bg-slate-700"
+      }`}
+    >
+      <span
+        className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-all ${
+          activo ? "left-[18px]" : "left-0.5"
+        }`}
+      />
+    </span>
+    <span className="min-w-0">
+      <span className="block text-sm leading-tight text-slate-100">{etiqueta}</span>
+      {descripcion && (
+        <span className="block text-[11px] leading-tight text-slate-500">{descripcion}</span>
+      )}
+    </span>
+  </button>
+);
 
 const NotificationItem = ({notification}) => {
   const getIcon = () => {
@@ -66,7 +108,7 @@ const NotificationItem = ({notification}) => {
         <div className="flex-1 min-w-0">
           <div
             className="text-sm text-white"
-            dangerouslySetInnerHTML={{__html: String(notification.message ?? "")}}
+            dangerouslySetInnerHTML={{__html: mensajeSeguro(notification.message)}}
           />
         </div>
       </div>
@@ -144,6 +186,13 @@ const Multimedia = () => {
     togglePlayPause,
     stop: stopGlobal,
     setProyectingMedia,
+    autoAvanzar,
+    setAutoAvanzar,
+    repetirLista,
+    setRepetirLista,
+    setLista,
+    registrarMotor,
+    avanzar,
   } = useMediaPlayer();
 
   // Estados principales
@@ -1676,7 +1725,9 @@ const Multimedia = () => {
             favorito: false,
             tags: [],
           });
-          guardadoEnBD = typeof result === "number" && !Number.isNaN(result);
+          guardadoEnBD =
+            result?.success === true ||
+            (typeof result === "number" && !Number.isNaN(result));
         }
       } catch (e) {
         console.warn("⚠️ [Multimedia] No se pudo guardar URL en BD:", e);
@@ -1790,6 +1841,47 @@ const Multimedia = () => {
     return matchesSearch && matchesFilter;
   });
 
+  // ── Lista de reproducción: el orden de la biblioteca visible ──
+  // (solo audio, video y YouTube; las imágenes no "suenan")
+  const esReproducible = (media) =>
+    ["audio", "video", "youtube"].includes(getMediaType(media));
+  const listaReproducible = filteredMedia.filter(esReproducible);
+  const clavesLista = listaReproducible.map((m) => m.id).join(",");
+
+  useEffect(() => {
+    setLista(listaReproducible);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clavesLista, setLista]);
+
+  // El reproductor global avanza solo al terminar una pista; para reproducir
+  // o proyectar usa estas funciones (con sus validaciones) mientras la página
+  // está abierta, y se las quita al salir.
+  const motorPaginaRef = useRef({});
+  motorPaginaRef.current = {reproducir: playMedia, proyectar: projectToScreenNew};
+  useEffect(
+    () =>
+      registrarMotor({
+        reproducir: (m) => motorPaginaRef.current.reproducir(m),
+        proyectar: (m) => motorPaginaRef.current.proyectar(m),
+      }),
+    [registrarMotor],
+  );
+
+  const idActual = (currentMedia || lastPlayedMedia)?.id;
+  const indiceActual = listaReproducible.findIndex((m) => m.id === idActual);
+  const proximos =
+    indiceActual === -1
+      ? listaReproducible.slice(0, 8)
+      : [
+          ...listaReproducible.slice(indiceActual + 1),
+          ...(repetirLista ? listaReproducible.slice(0, indiceActual) : []),
+        ].slice(0, 8);
+  const haySiguiente =
+    listaReproducible.length > 0 &&
+    (indiceActual === -1 || indiceActual < listaReproducible.length - 1 || repetirLista);
+  const hayAnterior =
+    listaReproducible.length > 0 && (indiceActual > 0 || (indiceActual !== -1 && repetirLista));
+
   return (
     <div className="bg-[#080c14] text-slate-100 h-full min-h-0 overflow-hidden flex flex-col">
       {/* ✨ CONTENEDOR DE NOTIFICACIONES */}
@@ -1844,7 +1936,7 @@ const Multimedia = () => {
       )}
 
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="max-w-screen-2xl mx-auto px-3 xl:px-4 py-4 xl:py-6 h-full min-h-0 flex flex-col">
+        <div className="max-w-[1800px] mx-auto px-3 xl:px-4 py-4 xl:py-6 h-full min-h-0 flex flex-col">
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 xl:gap-6 items-stretch flex-1 min-h-0">
             {/* Biblioteca Multimedia (izquierda, vertical) */}
             <div className="order-2 xl:order-1 xl:col-span-4 2xl:col-span-3 min-h-0">
@@ -1988,15 +2080,15 @@ const Multimedia = () => {
                             key={media.id}
                             className={`${
                               viewMode === "grid"
-                                ? `bg-gray-700/50 rounded-xl overflow-hidden hover:bg-gray-600/50 transition-colors group cursor-pointer ${
+                                ? `bg-white/[0.04] rounded-lg overflow-hidden hover:bg-white/[0.08] transition-colors group cursor-pointer ${
                                     isCurrentlyPlaying
-                                      ? "ring-2 ring-emerald-500"
+                                      ? "ring-2 ring-teal-400/70"
                                       : ""
                                   }`
-                                : `flex items-center p-2 rounded-xl transition-colors hover:bg-gray-700/50 ${
+                                : `flex items-center p-2 rounded-lg transition-colors hover:bg-white/[0.07] ${
                                     isCurrentlyPlaying
-                                      ? "bg-emerald-900/30 ring-1 ring-emerald-500/60"
-                                      : "bg-gray-700/30"
+                                      ? "bg-teal-500/10 ring-1 ring-teal-400/40"
+                                      : "bg-white/[0.03]"
                                   }`
                             }`}
                             onClick={() => playMedia(media)}
@@ -2237,233 +2329,381 @@ const Multimedia = () => {
               </div>
             </div>
 
-            {/* Reproductor (centro/derecha) */}
-            <div className="order-1 xl:order-2 xl:col-span-8 2xl:col-span-9 min-h-0 flex justify-center">
-              <div className="w-full max-w-4xl">
-                <div className="bg-slate-900/50 rounded-xl p-4 xl:p-5 border border-slate-800">
+            {/* Reproductor y "A continuación" (derecha) */}
+            <div className="order-1 xl:order-2 xl:col-span-8 2xl:col-span-9 min-h-0 overflow-y-auto custom-scrollbar">
+              <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_340px] items-start">
+                {/* ── Reproductor ── */}
+                <section className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/50 overflow-hidden">
                   {mediaForPlayer ? (
-                    <div className="space-y-4">
-                      {/* Información del archivo actual */}
-                      <div className="bg-white/[0.04] border border-white/[0.06] p-3 rounded-lg">
-                        <div className="flex items-start justify-between">
-                          <div className="flex-1 min-w-0">
-                            <h3 className="font-medium text-white truncate mb-1">
-                              {getMediaName(mediaForPlayer)}
-                            </h3>
-                            <div className="flex items-center gap-2 text-sm text-gray-400">
-                              <span className="capitalize">
-                                {getMediaType(mediaForPlayer)}
+                    <>
+                      {/* Título y datos */}
+                      <div className="flex items-start justify-between gap-3 px-4 pt-4">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-400">
+                            {currentMedia
+                              ? isPlaying
+                                ? "Reproduciendo ahora"
+                                : "En pausa"
+                              : "Última reproducción"}
+                          </p>
+                          <h2 className="mt-0.5 text-lg font-semibold text-white truncate">
+                            {getMediaName(mediaForPlayer)}
+                          </h2>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 capitalize text-slate-300">
+                              {getMediaType(mediaForPlayer)}
+                            </span>
+                            {etiquetaTamano(mediaForPlayer) && (
+                              <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-slate-300">
+                                {etiquetaTamano(mediaForPlayer)}
                               </span>
-                              {etiquetaTamano(mediaForPlayer) && (
-                                <>
-                                  <span>•</span>
-                                  <span>{etiquetaTamano(mediaForPlayer)}</span>
-                                </>
-                              )}
-                              {!currentMedia && (
-                                <span className="ml-1 text-xs text-white/60 bg-white/10 border border-white/10 rounded-full px-2 py-0.5">
-                                  Última reproducción
-                                </span>
-                              )}
-                              {mediaForPlayer.favorito && (
-                                <FaStar className="text-yellow-400" />
-                              )}
-                              {mediaForPlayer.isUrl && (
-                                <FaLink className="text-blue-400" />
-                              )}
-                              {isMediaForPlayerYouTube && (
-                                <FaYoutube className="text-red-500" />
-                              )}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => toggleFavorite(mediaForPlayer)}
-                            className={`p-2 rounded transition-colors ${
-                              mediaForPlayer.favorito
-                                ? "text-yellow-400"
-                                : "text-gray-400 hover:text-yellow-400"
-                            }`}
-                          >
-                            {mediaForPlayer.favorito ? (
-                              <FaStar />
-                            ) : (
-                              <FaRegStar />
                             )}
-                          </button>
+                            {isMediaForPlayerYouTube && (
+                              <span className="flex items-center gap-1 rounded-full border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-red-300">
+                                <FaYoutube /> YouTube
+                              </span>
+                            )}
+                            {mediaForPlayer.isUrl && !isMediaForPlayerYouTube && (
+                              <span className="flex items-center gap-1 rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-blue-300">
+                                <FaLink /> Enlace
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleFavorite(mediaForPlayer)}
+                          className={`shrink-0 rounded-lg p-2 transition-colors hover:bg-white/5 ${
+                            mediaForPlayer.favorito
+                              ? "text-yellow-400"
+                              : "text-slate-500 hover:text-yellow-400"
+                          }`}
+                          title={
+                            mediaForPlayer.favorito
+                              ? "Quitar de favoritos"
+                              : "Agregar a favoritos"
+                          }
+                        >
+                          {mediaForPlayer.favorito ? <FaStar /> : <FaRegStar />}
+                        </button>
+                      </div>
+
+                      {/* Vista previa (16:9, sin pasarse de la mitad del alto de la ventana) */}
+                      <div className="px-4 pt-3">
+                        <div
+                          id="multimedia-preview-container"
+                          className={`relative mx-auto flex aspect-video w-full max-w-[calc(50vh*1.7778)] items-center justify-center overflow-hidden rounded-lg border border-slate-800 ${
+                            isMediaForPlayerYouTube ||
+                            getMediaType(mediaForPlayer) === "video"
+                              ? "bg-transparent"
+                              : "bg-slate-950"
+                          }`}
+                        >
+                          {/* Marcador vacío: <PersistentMediaPreview> (montado en
+                              App.js) se posiciona encima de este recuadro con
+                              position:fixed, sin desmontarse al navegar. */}
+                          {isMediaForPlayerYouTube ||
+                          getMediaType(mediaForPlayer) === "video" ? (
+                            <div
+                              id="multimedia-preview-portal-target"
+                              className="h-full w-full"
+                            />
+                          ) : getMediaType(mediaForPlayer) === "audio" ? (
+                            <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-teal-600/15 via-slate-950 to-slate-950 p-6 text-center">
+                              <div
+                                className={`flex size-20 items-center justify-center rounded-full border border-teal-400/30 bg-teal-500/10 ${
+                                  currentMedia && isPlaying ? "animate-pulse" : ""
+                                }`}
+                              >
+                                <FaMusic className="text-3xl text-teal-300" />
+                              </div>
+                              <p className="max-w-md truncate text-sm font-medium text-slate-200">
+                                {getMediaName(mediaForPlayer)}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                Audio — suena en este equipo
+                              </p>
+                            </div>
+                          ) : getMediaType(mediaForPlayer) === "imagen" ? (
+                            <img
+                              src={
+                                mediaForPlayer.validatedUrl || mediaForPlayer.url
+                              }
+                              alt={getMediaName(mediaForPlayer)}
+                              className="max-h-full max-w-full object-contain"
+                              onError={(e) => {
+                                console.error("❌ Error cargando imagen:", e);
+                                showError(
+                                  `Error cargando imagen: ${getMediaName(
+                                    mediaForPlayer,
+                                  )}<br/>📁 Verifique que el archivo existe en multimedia/`,
+                                );
+                              }}
+                            />
+                          ) : null}
                         </div>
                       </div>
 
-                      {/* Vista previa */}
-                      <div
-                        id="multimedia-preview-container"
-                        className={`rounded-xl aspect-video flex items-center justify-center border border-gray-600 overflow-hidden relative ${
-                          isMediaForPlayerYouTube ||
-                          getMediaType(mediaForPlayer) === "video"
-                            ? "bg-transparent"
-                            : "bg-gray-950"
-                        }`}
-                      >
-                        {/* Marcador vacío: <PersistentMediaPreview> (montado en
-                            App.js) se posiciona encima de este recuadro con
-                            position:fixed, sin desmontarse al navegar. */}
-                        {isMediaForPlayerYouTube ||
-                        getMediaType(mediaForPlayer) === "video" ? (
-                          <div
-                            id="multimedia-preview-portal-target"
-                            className="w-full h-full"
-                          />
-                        ) : getMediaType(mediaForPlayer) === "audio" ? (
-                          <div className="w-full h-full bg-gradient-to-br from-green-600/20 to-green-800/20 flex flex-col items-center justify-center p-8">
-                            <FaMusic className="text-green-400 text-6xl mb-6" />
-                            <h3 className="text-xl font-semibold text-white mb-4">
-                              {getMediaName(mediaForPlayer)}
-                            </h3>
-                            {/* Visualización del audio - El audio real se reproduce en el contexto global */}
-                            <div className="w-full max-w-md bg-gray-800/50 rounded-lg p-6 text-center">
-                              <p className="text-gray-300 text-sm mb-2">
-                                🎵 Audio reproduciéndose en el reproductor
-                                global
-                              </p>
-                              <p className="text-gray-400 text-xs">
-                                El control de audio aparece en la barra inferior
-                              </p>
-                            </div>
-                          </div>
-                        ) : getMediaType(mediaForPlayer) === "imagen" ? (
-                          <img
-                            src={
-                              mediaForPlayer.validatedUrl || mediaForPlayer.url
+                      {/* Barra de avance */}
+                      {esReproducible(mediaForPlayer) && (
+                        <div className="flex items-center gap-3 px-4 pt-3">
+                          <span className="w-10 text-right text-xs tabular-nums text-slate-400">
+                            {formatTime(currentMedia ? currentTime : 0)}
+                          </span>
+                          <input
+                            type="range"
+                            min="0"
+                            max={duration > 0 ? duration : 1}
+                            step="0.1"
+                            value={
+                              currentMedia && duration > 0
+                                ? Math.min(currentTime, duration)
+                                : 0
                             }
-                            alt={getMediaName(mediaForPlayer)}
-                            className="max-w-full max-h-full object-contain"
-                            onLoad={() => console.log("✅ Imagen cargada")}
-                            onError={(e) => {
-                              console.error("❌ Error cargando imagen:", e);
-                              const mensaje = `Error cargando imagen: ${getMediaName(
-                                mediaForPlayer,
-                              )}`;
-                              console.error(
-                                "📁 URL problemática:",
-                                mediaForPlayer.url,
-                              );
-                              showError(
-                                `${mensaje}<br/>📁 Verifique que el archivo existe en multimedia/`,
-                              );
-                            }}
+                            disabled={!currentMedia || !(duration > 0)}
+                            onChange={(e) => seek(Number(e.target.value))}
+                            className="flex-1 accent-teal-400 disabled:opacity-40"
+                            aria-label="Posición de la reproducción"
                           />
-                        ) : null}
-                      </div>
+                          <span className="w-10 text-xs tabular-nums text-slate-400">
+                            {formatTime(duration)}
+                          </span>
+                        </div>
+                      )}
 
-                      {/* Barra de avance — audio/video/YouTube mientras hay algo activo */}
-                      {currentMedia &&
-                        ["audio", "video", "youtube"].includes(
-                          getMediaType(currentMedia),
-                        ) &&
-                        duration > 0 && (
-                          <div className="flex items-center gap-x-3">
-                            <span className="text-xs text-gray-400 w-10 text-right tabular-nums">
-                              {formatTime(currentTime)}
-                            </span>
-                            <input
-                              type="range"
-                              min="0"
-                              max={duration}
-                              step="0.1"
-                              value={Math.min(currentTime, duration)}
-                              onChange={(e) => seek(Number(e.target.value))}
-                              className="flex-1 accent-indigo-400"
-                            />
-                            <span className="text-xs text-gray-400 w-10 tabular-nums">
-                              {formatTime(duration)}
-                            </span>
-                          </div>
-                        )}
-
-                      {/* Controles principales */}
-                      <div className="flex items-center justify-center gap-x-3">
-                        <button
-                          type="button"
-                          onClick={handleTogglePlayPause}
-                          className="bg-white hover:bg-slate-200 text-slate-900 p-4 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-                          title={isPlaying ? "Pausar" : "Reproducir"}
-                        >
-                          {isPlaying ? (
-                            <FaPause className="text-xl" />
-                          ) : (
-                            <FaPlay className="text-xl" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={stopGlobal}
-                          className="bg-white/10 hover:bg-white/20 text-white p-3 rounded-full transition-colors border border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
-                          title="Detener"
-                        >
-                          <FaStop />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => projectToScreenNew(mediaForPlayer)}
-                          className="bg-emerald-600 hover:bg-emerald-500 text-white p-3 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/40"
-                          title="Proyectar en pantalla completa"
-                        >
-                          <FaExpand />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={clearProjector}
-                          className="bg-white/10 hover:bg-red-600 text-white p-3 rounded-full transition-colors border border-white/10"
-                          title="Limpiar proyector"
-                        >
-                          <FaTimes />
-                        </button>
-                        {mediaForPlayer.originalUrl && (
+                      {/* Controles */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() =>
-                              copyToClipboard(mediaForPlayer.originalUrl)
-                            }
-                            className="bg-white/10 hover:bg-white/20 text-white p-3 rounded-full transition-colors border border-white/10"
-                            title="Copiar URL original"
+                            onClick={() => avanzar(-1)}
+                            disabled={!hayAnterior}
+                            className="rounded-full border border-white/10 bg-white/5 p-2.5 text-slate-200 transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-30"
+                            title="Anterior"
+                            aria-label="Anterior"
                           >
-                            <FaCopy />
+                            <FaStepBackward />
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            onClick={handleTogglePlayPause}
+                            className="rounded-full bg-white p-3.5 text-slate-900 transition-colors hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                            title={isPlaying ? "Pausar" : "Reproducir"}
+                            aria-label={isPlaying ? "Pausar" : "Reproducir"}
+                          >
+                            {isPlaying ? (
+                              <FaPause className="text-lg" />
+                            ) : (
+                              <FaPlay className="text-lg" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={stopGlobal}
+                            className="rounded-full border border-white/10 bg-white/5 p-2.5 text-slate-200 transition-colors hover:bg-white/10"
+                            title="Detener"
+                            aria-label="Detener"
+                          >
+                            <FaStop />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => avanzar(1)}
+                            disabled={!haySiguiente}
+                            className="rounded-full border border-white/10 bg-white/5 p-2.5 text-slate-200 transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-30"
+                            title="Siguiente"
+                            aria-label="Siguiente"
+                          >
+                            <FaStepForward />
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => projectToScreenNew(mediaForPlayer)}
+                            className="flex h-9 items-center gap-2 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"
+                            title="Proyectar en pantalla completa"
+                          >
+                            <FaExpand /> Proyectar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={clearProjector}
+                            className="flex h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-200 transition-colors hover:bg-red-600/80"
+                            title="Quitar lo proyectado"
+                          >
+                            <FaTimes /> Limpiar pantalla
+                          </button>
+                          {mediaForPlayer.originalUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyToClipboard(mediaForPlayer.originalUrl)
+                              }
+                              className="flex h-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 px-3 text-slate-200 transition-colors hover:bg-white/10"
+                              title="Copiar URL original"
+                              aria-label="Copiar URL original"
+                            >
+                              <FaCopy />
+                            </button>
+                          )}
+                        </div>
                       </div>
 
-                      {/* Control de volumen (controla el audio del proyector) */}
-                      <div className="bg-white/[0.04] border border-white/[0.06] px-4 py-3 rounded-lg">
-                        <div className="flex items-center gap-x-3">
-                          <FaVolumeUp className="text-gray-300 flex-shrink-0" />
+                      {/* Volumen y reproducción automática */}
+                      <div className="grid gap-4 border-t border-slate-800 bg-slate-950/40 px-4 py-3 md:grid-cols-2">
+                        <div className="flex items-center gap-3">
+                          <FaVolumeUp className="shrink-0 text-slate-400" />
                           <input
                             type="range"
                             min="0"
                             max="100"
                             value={volume}
-                            onChange={(e) => setVolume(e.target.value)}
-                            className="flex-1 accent-indigo-400"
+                            onChange={(e) => setVolume(Number(e.target.value))}
+                            className="flex-1 accent-teal-400"
+                            aria-label="Volumen"
                           />
-                          <span className="text-sm text-gray-300 w-12 text-center">
+                          <span className="w-10 text-right text-xs tabular-nums text-slate-400">
                             {volume}%
                           </span>
                         </div>
+                        <div className="flex flex-col gap-2.5">
+                          <Interruptor
+                            activo={autoAvanzar}
+                            onChange={setAutoAvanzar}
+                            etiqueta="Reproducir la siguiente automáticamente"
+                            descripcion="Al terminar, suena la que sigue en la lista"
+                          />
+                          <Interruptor
+                            activo={repetirLista}
+                            onChange={setRepetirLista}
+                            etiqueta="Repetir la lista"
+                            descripcion="Al llegar al final, vuelve a empezar"
+                          />
+                        </div>
                       </div>
-                    </div>
+                    </>
                   ) : (
-                    <div className="text-center py-12">
-                      <div className="bg-gray-700/50 p-8 rounded-full size-24 mx-auto mb-4 flex items-center justify-center">
-                        <FaVideoSlash className="text-4xl text-gray-500" />
+                    <div className="px-6 py-14 text-center">
+                      <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full border border-white/10 bg-white/5">
+                        <FaPlay className="text-xl text-slate-500" />
                       </div>
-                      <h3 className="text-lg font-medium text-gray-400 mb-2">
-                        Sin contenido seleccionado
+                      <h3 className="text-base font-semibold text-slate-200">
+                        Elige algo para reproducir
                       </h3>
-                      <p className="text-gray-500 text-sm">
-                        Elige un archivo de la biblioteca o agrega un enlace
+                      <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
+                        Toca un archivo de la biblioteca para escucharlo o
+                        verlo aquí, y usa <strong className="text-slate-300">Proyectar</strong>{" "}
+                        para mostrarlo en la pantalla.
                       </p>
+                      <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleFileUploadOptimizado}
+                          disabled={loading}
+                          className="flex h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-indigo-500 disabled:opacity-40"
+                        >
+                          <FaUpload className="text-[10px]" /> Subir archivos
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowUrlModal(true)}
+                          className="flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-200 transition-colors hover:bg-white/10"
+                        >
+                          <FaLink className="text-[10px]" /> Agregar enlace
+                        </button>
+                      </div>
+                      <div className="mx-auto mt-6 max-w-md border-t border-slate-800 pt-4">
+                        <Interruptor
+                          activo={autoAvanzar}
+                          onChange={setAutoAvanzar}
+                          etiqueta="Reproducir la siguiente automáticamente"
+                          descripcion="Al terminar un audio o video, suena el que sigue en la lista"
+                        />
+                      </div>
                     </div>
                   )}
-                </div>
+                </section>
+
+                {/* ── A continuación ── */}
+                <aside className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/50">
+                  <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+                      <FaListUl className="text-xs text-teal-400" />
+                      A continuación
+                    </h3>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        autoAvanzar
+                          ? "border border-teal-500/30 bg-teal-500/10 text-teal-300"
+                          : "border border-white/10 bg-white/5 text-slate-500"
+                      }`}
+                    >
+                      {autoAvanzar ? "Automático" : "Manual"}
+                    </span>
+                  </div>
+
+                  {proximos.length === 0 ? (
+                    <p className="px-4 pb-4 text-xs leading-relaxed text-slate-500">
+                      {listaReproducible.length === 0
+                        ? "No hay audios, videos ni enlaces de YouTube en la lista actual."
+                        : "No hay más elementos después de este. Activa «Repetir la lista» para volver a empezar."}
+                    </p>
+                  ) : (
+                    <ul className="px-2 pb-2">
+                      {proximos.map((media, i) => (
+                        <li key={`${media.id}-${i}`}>
+                          <button
+                            type="button"
+                            onClick={() => playMedia(media)}
+                            className="group flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-white/5"
+                          >
+                            <span className="w-4 shrink-0 text-center text-[11px] tabular-nums text-slate-600">
+                              {i + 1}
+                            </span>
+                            <span className="relative flex h-9 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md bg-slate-800">
+                              {getMediaType(media) === "youtube" ? (
+                                <img
+                                  src={getYouTubeThumbnail(media.url || media.originalUrl)}
+                                  alt=""
+                                  className="h-full w-full object-cover"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = "none";
+                                  }}
+                                />
+                              ) : getMediaType(media) === "video" ? (
+                                <video
+                                  src={media.url}
+                                  className="h-full w-full object-cover"
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                />
+                              ) : (
+                                getMediaIcon(getMediaType(media))
+                              )}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm text-slate-100">
+                                {getMediaName(media)}
+                              </span>
+                              <span className="block text-[11px] capitalize text-slate-500">
+                                {getMediaType(media)}
+                              </span>
+                            </span>
+                            <FaPlay className="shrink-0 text-[10px] text-slate-600 transition-colors group-hover:text-teal-300" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <p className="border-t border-slate-800 px-4 py-2.5 text-[11px] leading-relaxed text-slate-500">
+                    Sigue el orden de la biblioteca (con el filtro y la
+                    búsqueda actuales). Las imágenes no entran en la lista.
+                  </p>
+                </aside>
               </div>
             </div>
 

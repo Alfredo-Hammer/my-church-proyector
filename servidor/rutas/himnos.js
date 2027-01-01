@@ -17,10 +17,57 @@ module.exports = function registrar(expressApp, ctx) {
     eliminarHimno,
   } = ctx;
 
+  // Párrafos tal como los proyecta la compu (HimnoDetalle): una línea en blanco
+  // dentro de un párrafo es otra diapositiva. `diapositivas` dice de qué párrafo
+  // y qué parte es cada una, para rotularlas igual que en la compu.
+  const enDiapositivas = (parrafos) => {
+    const textos = [];
+    const diapositivas = [];
+    (Array.isArray(parrafos) ? parrafos : []).forEach((p, i) => {
+      const texto = String(p ?? '');
+      const trozos = texto.includes('\n\n')
+        ? texto.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean)
+        : [texto];
+      trozos.forEach((t, j) => {
+        textos.push(t);
+        diapositivas.push({ parrafo: i + 1, parte: j + 1, total: trozos.length });
+      });
+    });
+    return { parrafos: textos, diapositivas };
+  };
+
+  const letraDeDb = (h) => {
+    try {
+      const letra = JSON.parse(h?.letra || '[]');
+      return Array.isArray(letra) ? letra : [];
+    } catch {
+      return [];
+    }
+  };
+
+  // Un himno base corregido en la compu queda guardado como copia en la base de
+  // datos (mismo número, título y fuente). Devuelve una función que entrega los
+  // párrafos vigentes: los corregidos si existen, si no los del archivo.
+  const parrafosVigentes = async () => {
+    const himnosDb = await obtenerHimnos();
+    const ediciones = new Map();
+    for (const h of Array.isArray(himnosDb) ? himnosDb : []) {
+      const clave = JSON.stringify([h?.fuente, String(h?.numero), h?.titulo]);
+      if (!ediciones.has(clave)) ediciones.set(clave, h);
+    }
+    return (real, base) => {
+      const fuente = real === 'vida' ? 'vidaCristiana' : real;
+      const editado = ediciones.get(JSON.stringify([fuente, String(base?.numero), base?.titulo]));
+      const letra = editado ? letraDeDb(editado) : [];
+      return enDiapositivas(letra.length ? letra : base?.parrafos);
+    };
+  };
+
   // ✅ Catálogo de himnos para app móvil (siempre desde el escritorio)
   // Query: ?tipo=moravo|vida|personal  (moravo = el himnario en miskito elegido: moravo o adventista)
   // Respuesta: { ok:true, tipo, himnos:[{ id, numero, titulo, parrafos, fuente }] }
-  // Nota: moravo/vida devuelve solo el catálogo base; personal devuelve solo himnos creados por el usuario.
+  // Nota: moravo/vida devuelve el catálogo base (con las correcciones hechas en la compu);
+  // personal devuelve los himnos guardados en la base de datos.
   const leerJsonHimnosSeguro = (filename) => {
     const candidatos = [
       // Producción: build (si el archivo fue copiado desde public/)
@@ -86,13 +133,14 @@ module.exports = function registrar(expressApp, ctx) {
         }
 
         const base = leerJsonHimnosSeguro(filename);
+        const vigentes = await parrafosVigentes();
         baseNormalizados = base.flatMap((h) => {
           if (!String(h?.titulo || '').trim()) return [];
           return [{
             id: `base:${real}:${h?.numero ?? ''}`,
             numero: h?.numero ?? '',
             titulo: h?.titulo ?? '',
-            parrafos: Array.isArray(h?.parrafos) ? h.parrafos : [],
+            ...vigentes(real, h),
             fuente: real,
             favorito: favoritosBaseIds.includes(`base:${real}:${h?.numero ?? ''}`),
           }];
@@ -103,17 +151,11 @@ module.exports = function registrar(expressApp, ctx) {
         const himnosDb = await obtenerHimnos();
         dbNormalizados = (Array.isArray(himnosDb) ? himnosDb : []).flatMap((h) => {
           if (!String(h?.titulo || '').trim()) return [];
-          let letra = [];
-          try {
-            letra = JSON.parse(h?.letra || '[]');
-          } catch {
-            letra = [];
-          }
           return [{
             id: `db:${h?.id ?? ''}`,
             numero: h?.numero ?? '',
             titulo: h?.titulo ?? '',
-            parrafos: Array.isArray(letra) ? letra : [],
+            ...enDiapositivas(letraDeDb(h)),
             fuente: 'personal',
             favorito: Boolean(h?.favorito),
           }];
@@ -143,6 +185,7 @@ module.exports = function registrar(expressApp, ctx) {
       const tipos = tipoRaw === 'vida' ? ['vida'] : tipoRaw === 'moravo' ? [principal] : [principal, 'vida'];
 
       const favoritos = [];
+      const vigentes = await parrafosVigentes();
 
       for (const t of tipos) {
         const filename = HIMNARIOS[t].archivo;
@@ -164,7 +207,7 @@ module.exports = function registrar(expressApp, ctx) {
             const titulo = String(h?.titulo || '').trim();
             const id = `base:${t}:${h?.numero ?? ''}`;
             if (!titulo || !favoritosBaseSet.has(id)) continue;
-            favoritos.push({ id, numero: h?.numero ?? '', titulo, parrafos: Array.isArray(h?.parrafos) ? h.parrafos : [], fuente: t, favorito: true });
+            favoritos.push({ id, numero: h?.numero ?? '', titulo, ...vigentes(t, h), fuente: t, favorito: true });
           }
         }
       }
@@ -174,13 +217,7 @@ module.exports = function registrar(expressApp, ctx) {
         if (!h?.favorito) continue;
         const titulo = String(h?.titulo || '').trim();
         if (!titulo) continue;
-        let letra = [];
-        try {
-          letra = JSON.parse(h?.letra || '[]');
-        } catch {
-          letra = [];
-        }
-        favoritos.push({ id: `db:${h?.id ?? ''}`, numero: h?.numero ?? '', titulo, parrafos: Array.isArray(letra) ? letra : [], fuente: 'personal', favorito: true });
+        favoritos.push({ id: `db:${h?.id ?? ''}`, numero: h?.numero ?? '', titulo, ...enDiapositivas(letraDeDb(h)), fuente: 'personal', favorito: true });
       }
 
       favoritos.sort((a, b) => {

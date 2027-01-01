@@ -8,7 +8,7 @@ const path = require("path");
 const raiz = path.join(__dirname, "..");
 const registrar = require(path.join(raiz, "servidor/rutas/himnos.js"));
 
-function montar(configInicial = {}) {
+function montar(configInicial = {}, himnosDb = []) {
   const config = {...configInicial};
   const rutas = {};
   const app = {};
@@ -19,7 +19,7 @@ function montar(configInicial = {}) {
     buildDir: path.join(raiz, "public"),
     obtenerConfiguracion: async (k) => config[k] ?? null,
     actualizarConfiguracion: async (k, v) => ((config[k] = v), true),
-    obtenerHimnos: async () => [],
+    obtenerHimnos: async () => himnosDb,
     actualizarFavoritoHimno: async () => true,
     crearHimno: async () => 1,
     actualizarHimno: async () => true,
@@ -72,6 +72,33 @@ test("los favoritos de cada himnario van por separado", async () => {
   config.himnario = "moravo";
   const favM = await llamar("get /api/himnos/favoritos", {query: {tipo: "moravo"}});
   assert.deepEqual(favM.himnos.map((h) => h.id), ["base:moravo:7"]);
+});
+
+test("un himno base corregido en la compu llega corregido al celular, dividido como en la compu", async () => {
+  const {llamar: sinEditar} = montar();
+  const original = (await sinEditar("get /api/himnos", {query: {tipo: "moravo"}})).himnos[0];
+  const vida = (await sinEditar("get /api/himnos", {query: {tipo: "vida"}})).himnos[0];
+  const copia = (h, fuente, letra) => ({id: 1, numero: h.numero, titulo: h.titulo, fuente, letra: JSON.stringify(letra)});
+
+  const {llamar} = montar({himnos_favoritos_moravo: JSON.stringify([original.id])}, [
+    copia(original, "moravo", ["Corregida uno\nsegunda línea", "Dos\n\nTres"]),
+    copia(vida, "vidaCristiana", ["Vida corregida"]),
+  ]);
+  const esperado = ["Corregida uno\nsegunda línea", "Dos", "Tres"];
+  const lista = await llamar("get /api/himnos", {query: {tipo: "moravo"}});
+  assert.equal(lista.himnos[0].id, original.id);
+  assert.deepEqual(lista.himnos[0].parrafos, esperado);
+  // "Dos / Tres" son las dos partes del párrafo 2, como las rotula la compu
+  assert.deepEqual(lista.himnos[0].diapositivas, [
+    {parrafo: 1, parte: 1, total: 1},
+    {parrafo: 2, parte: 1, total: 2},
+    {parrafo: 2, parte: 2, total: 2},
+  ]);
+  assert.ok(lista.himnos[1].parrafos.length > 0);
+  const fav = await llamar("get /api/himnos/favoritos", {query: {tipo: "moravo"}});
+  assert.deepEqual(fav.himnos[0].parrafos, esperado);
+  const v = await llamar("get /api/himnos", {query: {tipo: "vida"}});
+  assert.deepEqual(v.himnos[0].parrafos, ["Vida corregida"]);
 });
 
 test("datos del Himnario Adventista: 236 himnos completos, texto corrido (como el Moravo), misma copia en src y public", () => {

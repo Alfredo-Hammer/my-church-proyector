@@ -1,5 +1,6 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useState,
   useRef,
@@ -10,6 +11,16 @@ const MediaPlayerContext = createContext();
 
 const LAST_PLAYED_STORAGE_KEY = "gloryview:lastPlayedMedia:v1";
 const DEFAULT_VOLUME = 50;
+const AUTO_AVANZAR_KEY = "gloryview:autoAvanzarMedia:v1";
+const REPETIR_LISTA_KEY = "gloryview:repetirListaMedia:v1";
+
+const leerBooleano = (clave) => {
+  try {
+    return localStorage.getItem(clave) === "true";
+  } catch {
+    return false;
+  }
+};
 
 export const useMediaPlayer = () => {
   const context = useContext(MediaPlayerContext);
@@ -50,7 +61,24 @@ export const MediaPlayerProvider = ({children}) => {
   const [isMinimized, setIsMinimized] = useState(false);
   // Contenido que efectivamente está proyectado ahora mismo (distinto de
   // currentMedia, que puede ser solo una vista previa local sin proyectar).
-  const [proyectingMedia, setProyectingMedia] = useState(null);
+  const [proyectingMedia, setProyectingMediaState] = useState(null);
+  const setProyectingMedia = useCallback((media) => {
+    proyectingMediaRef.current = media;
+    setProyectingMediaState(media);
+  }, []);
+
+  // Reproducción automática: al terminar un audio/video/YouTube suena el
+  // siguiente de la lista. La lista y el "motor" (reproducir/proyectar con
+  // validaciones) los registra la página Multimedia; si el usuario se va a
+  // otra página, la lista sigue en memoria y el avance continúa igual.
+  const [autoAvanzar, setAutoAvanzarState] = useState(() => leerBooleano(AUTO_AVANZAR_KEY));
+  const [repetirLista, setRepetirListaState] = useState(() => leerBooleano(REPETIR_LISTA_KEY));
+  const autoAvanzarRef = useRef(autoAvanzar);
+  const repetirListaRef = useRef(repetirLista);
+  const listaRef = useRef([]);
+  const motorRef = useRef(null);
+  const proyectingMediaRef = useRef(null);
+  const avanzarRef = useRef(() => false);
 
   const audioRef = useRef(null);
   const videoRef = useRef(null);
@@ -119,6 +147,7 @@ export const MediaPlayerProvider = ({children}) => {
     const handleEnded = () => {
       setIsPlaying(false);
       emitPcStatus();
+      if (autoAvanzarRef.current) avanzarRef.current(1, {auto: true});
     };
     const handlePlay = () => {
       setIsPlaying(true);
@@ -198,6 +227,82 @@ export const MediaPlayerProvider = ({children}) => {
       sendBroadcastControl(payload);
     }
   };
+
+  const setAutoAvanzar = (valor) => {
+    const v = Boolean(valor);
+    autoAvanzarRef.current = v;
+    setAutoAvanzarState(v);
+    try {
+      localStorage.setItem(AUTO_AVANZAR_KEY, String(v));
+    } catch {
+      // noop
+    }
+  };
+
+  const setRepetirLista = (valor) => {
+    const v = Boolean(valor);
+    repetirListaRef.current = v;
+    setRepetirListaState(v);
+    try {
+      localStorage.setItem(REPETIR_LISTA_KEY, String(v));
+    } catch {
+      // noop
+    }
+  };
+
+  const setLista = useCallback((items) => {
+    listaRef.current = Array.isArray(items) ? items : [];
+  }, []);
+
+  const registrarMotor = useCallback((motor) => {
+    motorRef.current = motor;
+    return () => {
+      if (motorRef.current === motor) motorRef.current = null;
+    };
+  }, []);
+
+  // Pasa al siguiente (dir = 1) o anterior (dir = -1) de la lista.
+  // auto = true cuando lo dispara el final de una pista: ahí solo avanza si
+  // hay algo después (o si "repetir lista" está activo). Devuelve si cambió.
+  const avanzar = (dir = 1, {auto = false} = {}) => {
+    const lista = listaRef.current;
+    if (!lista.length) return false;
+    const actual = currentMediaRef.current;
+    // Un audio lanzado desde el celular ("solo audio") se queda como está: el
+    // avance automático es de la lista de esta PC, no de lo que controla el móvil.
+    if (auto && actual?.soloAudio) return false;
+    const idx = actual ? lista.findIndex((m) => m.id === actual.id) : -1;
+    if (idx === -1 && auto) return false; // algo que no es de la lista
+
+    let destino = idx === -1 ? (dir > 0 ? 0 : lista.length - 1) : idx + dir;
+    if (destino >= lista.length || destino < 0) {
+      if (!repetirListaRef.current) return false;
+      destino = destino < 0 ? lista.length - 1 : 0;
+    }
+    const siguiente = lista[destino];
+    if (!siguiente) return false;
+
+    // Si lo que terminó estaba proyectado, lo siguiente también se proyecta.
+    const proyectado = proyectingMediaRef.current;
+    const estabaProyectando = Boolean(
+      proyectado && actual && proyectado.url === actual.url,
+    );
+    const motor = motorRef.current;
+    if (motor) {
+      if (estabaProyectando) motor.proyectar(siguiente);
+      else motor.reproducir(siguiente);
+    } else {
+      playMedia({...siguiente, validatedUrl: siguiente.url});
+    }
+    return true;
+  };
+  avanzarRef.current = avanzar;
+
+  // Lo llaman los reproductores de video/YouTube (viven en PersistentMediaPreview)
+  const notificarFin = useCallback(() => {
+    setIsPlaying(false);
+    if (autoAvanzarRef.current) avanzarRef.current(1, {auto: true});
+  }, []);
 
   const playMedia = (media) => {
     // Detener reproducción actual
@@ -468,6 +573,14 @@ export const MediaPlayerProvider = ({children}) => {
     setIsMinimized,
     proyectingMedia,
     setProyectingMedia,
+    autoAvanzar,
+    setAutoAvanzar,
+    repetirLista,
+    setRepetirLista,
+    setLista,
+    registrarMotor,
+    avanzar,
+    notificarFin,
     playMedia,
     pause,
     resume,

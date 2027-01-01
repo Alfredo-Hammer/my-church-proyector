@@ -31,6 +31,9 @@ npm run rebuild
 npm test            # todo
 npm run test:main   # db.js y datos de la Biblia (tests/, con el Node de Electron y base temporal)
 npm run test:ui     # utilidades de React (src/**/*.test.js, Vitest — usar vi.fn, no jest.fn)
+npm run test:movil  # pantallas de la app móvil (tests/movil/, react-native sustituido; ver vitest.movil.config.mjs)
+# tests/servidor-rutas.test.js falla si una ruta queda abierta en la red sin PIN o si desaparece
+# una que usen los APK instalados: anotar ahí a propósito, no borrar líneas.
 ```
 
 **Vite (desde nov 2026, antes Create React App):** la entrada es `index.html` en la raíz →
@@ -59,6 +62,37 @@ separados: `base:moravo:N` / `base:adventista:N`, claves `himnos_favoritos_morav
 Datos: `himnos_adventista.json` (236 himnos, del proyecto Android HimnarioAdventistaMiskitu) en
 `src/data/` y `public/data/` — las dos copias iguales (la prueba `himnario-api` lo verifica).
 Texto corrido por estrofa (sin `\n`), igual que el Moravo.
+
+**Letra de himnos con formato (dic 2026)**: en el detalle del himno el editor de párrafo es tipo Word
+(`src/components/EditorTextoRico.jsx`: negrita, cursiva, subrayado, color, alineación por línea). `himnos.letra`
+sigue siendo **texto plano** (la app móvil, la búsqueda y los APK viejos lo leen igual); el formato vive aparte en
+`himnos.letra_formato` (JSON: un marcado o `null` por párrafo). Marcado propio, sin HTML: `[b] [i] [u] [c=#hex]` y
+`[:l] [:r] [:j]` al inicio de línea (centrado = sin prefijo); parser y conversiones en `src/utils/textoRico.js`.
+`actualizar-himno` solo toca `letra_formato` si se manda `letraFormato` (undefined = conservar). El formato viaja al
+proyector/OBS como `parrafoFormato` junto al `parrafo` plano y **solo se usa si su texto plano coincide exactamente**
+con `parrafo` (`formatoValido`), así nunca se muestra un formato viejo sobre otro texto. Lo dibujan
+`ModernTextDisplay`, `PlantillaGSAP` (vía `TextoRico`) y el overlay `/obs` (`ricoMarcado` en `servidor/obsHtml.js`,
+copia con prueba de equivalencia). Aún sin formato: proyección desde el celular y Orden de Servicio (van con texto plano).
+
+**Himnos corregidos y app móvil:** corregir un himno base guarda una copia en `himnos` (mismo número, título
+y fuente). `/api/himnos` y `/api/himnos/favoritos` entregan esa letra en lugar de la del JSON, y parten cada
+párrafo en las líneas en blanco igual que `HimnoDetalle` (`servidor/rutas/himnos.js`).
+
+**App móvil, "En pantalla":** consulta cada 1.5 s `/api/proyector/estado` (lo mismo que usa `/obs`, más
+`proyectorAbierto`) y `/api/proyector/partes` (deja de pedirla ante 401/429: cada intento con PIN malo cuenta
+para el bloqueo). Toda ruta que proyecte algo debe llamar `actualizarObs`, o ni OBS ni el celular se enteran.
+
+**App móvil, navegación:** en el himno abierto tocar la estrofa proyecta. En la Biblia tocar un versículo abre
+la vista previa de tres (anterior / actual / siguiente) — **el usuario pidió conservarla**; deslizando sale el
+resto del capítulo — y ahí **tocar una
+tarjeta la proyecta** (sin botón "Proyectar"). Un versículo dividido se muestra como una tarjeta por parte,
+también antes de proyectar: `POST /api/proyector/dividir {textos}` le pregunta al proyector (`null` si está
+cerrado) y `parteInicial` numérico proyecta esa parte. **Texto dividido: igual que en la compu** (pedido del usuario): los botones se
+llaman siempre Anterior / Siguiente (nunca "Parte") y se marca con etiqueta ámbar "parte 1/2"; en himnos
+"parte 1 de 2" (`/api/himnos` manda `diapositivas`; `/api/proyector/partes` manda `textos`). Vistas en
+`app-gloryview/src/componentes/` (`VistaHimno`, `VistaBiblia`, `Navegacion`) y lectura de citas ("juan 3 16")
+en `src/utils/referencia.js`. La Biblia se cambia con `irBiblia(libro, cap, ver)`: ningún efecto debe borrar
+capítulo o versículo al cambiar de libro (así se rompían los favoritos).
 
 **Pistas del Himnario Adventista** (`servidor/rutas/pistas.js`, botón `src/components/PistaHimno.jsx`,
 sección en Configuración → Identidad): audio de Firebase Storage de la app Android
@@ -399,7 +433,8 @@ Sin las variables de entorno, el build funciona sin firma (modo desarrollo/prueb
    (cuenta Expo `edu-aoc`). Pegar la "Application Archive URL" en `app-gloryview/apk-url.txt`.
 2. Escritorio: subir `version` en package.json/package-lock.json y agregar el bloque arriba de
    NOVEDADES.txt (el CI usa solo el primer bloque como notas).
-3. Push del commit y del tag `vX.Y.Z` → `.github/workflows/release.yml` compila Windows y Mac,
+3. Push del commit y del tag `vX.Y.Z` → `.github/workflows/release.yml` corre `npm test` (si falla, no
+   publica), compila Windows y Mac,
    publica el release y adjunta el APK como `GloryView-Movil.apk` (nombre fijo).
 4. Página web: carpeta `sitio/` (https://gloryview.app, GitHub Pages; se publica sola con
    `.github/workflows/sitio.yml` al hacer push de cambios en `sitio/`). Páginas: `index.html`,
@@ -599,6 +634,16 @@ El proyector carga desde **puertos diferentes** según el modo:
 
 ## Convenciones de UI (nov 2026)
 
+- **Sistema de diseño base (dic 2026)**: la interfaz de control es oscura y **neutra con un solo acento**;
+  el color de cada sección vive solo en el ícono del menú lateral (y en el ícono del encabezado de su página).
+  Tipografía: **Inter** (empaquetada en `public/fonts/Inter-var.woff2`, `fonts.css`) vía la clase `font-ui`, puesta
+  en la raíz de `MainLayout` — el proyector NO la usa (sus textos van con Arial/fuentes de plantilla). Colores: tokens
+  `gv-*` (`bg-gv-fondo`, `bg-gv-panel/60`, `border-gv-linea`, `text-gv-texto|suave|tenue`, `bg-gv-acento`; estados
+  `text-gv-ok|aviso|error` solo para estados) definidos como variables CSS en `src/index.css` y expuestos en
+  `tailwind.config.js`. Clases de componente listas: `gv-card`, `gv-card-titulo`, `gv-icono-caja`, `gv-etiqueta`,
+  `gv-ayuda`, `gv-chip`, `gv-codigo`, `gv-btn` + `gv-btn-primario|suave`, `gv-btn-icono`, `gv-input`. Páginas nuevas:
+  usar estos tokens y no inventar colores por bloque (ya aplicado en `Servidor.jsx` y `OnboardingWizard.jsx`; el resto
+  de las páginas aún usa slate/colores propios y se migra al tocarlas).
 - **Colores de botones**: Proyectar/Mostrar = `emerald-600` · Crear/Nuevo/Guardar/Subir = `indigo-600` · Eliminar/Detener = rojo. El color propio de cada sección (sidebar) va solo en su ícono.
 - **Configuración se guarda sola** (no hay botón "Guardar"): switches y selectores llaman `guardarSilencioso()`; nombre/eslogan se guardan 700 ms después de dejar de escribir; el logo se sube al elegirlo. Indicador "Guardado ✓" en la barra lateral.
 - Los fondos se administran solo en Gestión de Fondos (Configuración → Apariencia muestra el activo y un botón "Cambiar fondo").

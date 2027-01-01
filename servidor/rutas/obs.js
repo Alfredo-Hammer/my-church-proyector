@@ -20,7 +20,9 @@ module.exports = function registrar(expressApp, ctx) {
     const fondoParaObs = obsEstado.tipo === 'temporizador'
       ? obsEstado.fondo
       : (obsEstado.fondo || ctx.fondoActivoObs);
-    res.json({ ok: true, ...obsEstado, fondo: fondoParaObs });
+    // proyectorAbierto: para la app móvil (si la ventana se cerró, nada está en pantalla)
+    const proyectorAbierto = Boolean(ctx.proyectorWindow && !ctx.proyectorWindow.isDestroyed());
+    res.json({ ok: true, ...obsEstado, fondo: fondoParaObs, proyectorAbierto });
   });
 
   // ✅ Página overlay para OBS Browser Source

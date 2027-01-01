@@ -3,6 +3,19 @@
 
 const RAIZ_APP = require("path").join(__dirname, "..", ".."); // = __dirname de main.js
 
+// Solo se descarga/proxea contenido de Pixabay por HTTPS. Sin esto, cualquier
+// página web abierta en el navegador de la PC podía pedir
+// /pixabay-proxy?url=http://192.168.1.1/... y leer la respuesta (SSRF).
+const esUrlPixabay = (valor) => {
+  try {
+    const u = new URL(String(valor));
+    return u.protocol === 'https:' && (u.hostname === 'pixabay.com' || u.hostname.endsWith('.pixabay.com'));
+  } catch {
+    return false;
+  }
+};
+const EXTENSIONES_PIXABAY = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm']);
+
 module.exports = function registrar(expressApp, ctx) {
   const {
     obtenerFondos,
@@ -180,6 +193,9 @@ module.exports = function registrar(expressApp, ctx) {
       console.error('❌ [Pixabay Proxy] URL no proporcionada');
       return res.status(400).json({ error: 'URL de imagen requerida' });
     }
+    if (!esUrlPixabay(imageUrl)) {
+      return res.status(400).json({ error: 'Solo se permiten URLs https de pixabay.com' });
+    }
 
     console.log('🔄 [Pixabay Proxy] Intentando cargar:', imageUrl);
 
@@ -205,21 +221,22 @@ module.exports = function registrar(expressApp, ctx) {
         timeout: 15000 // 15 segundos timeout
       });
 
+      // Una redirección no debe llevar a otro dominio
+      if (!esUrlPixabay(response.url || imageUrl)) {
+        return res.status(400).json({ error: 'Redirección a un dominio no permitido' });
+      }
       if (!response.ok) {
         console.error(`❌ [Pixabay Proxy] HTTP ${response.status}: ${response.statusText}`);
         throw new Error(`HTTP error! status: ${response.status}`);
       }
 
       const contentType = response.headers.get('content-type');
-      if (contentType) {
-        res.setHeader('Content-Type', contentType);
-      } else {
-        res.setHeader('Content-Type', 'image/jpeg'); // Default para Pixabay
+      if (contentType && !/^(image|video)\//i.test(contentType)) {
+        return res.status(415).json({ error: 'Tipo de contenido no permitido' });
       }
-
+      res.setHeader('Content-Type', contentType || 'image/jpeg'); // Default para Pixabay
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'public, max-age=3600'); // Cache por 1 hora
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET');
 
       console.log('✅ [Pixabay Proxy] Imagen cargada exitosamente');
       response.body.pipe(res);
@@ -249,6 +266,10 @@ module.exports = function registrar(expressApp, ctx) {
           error: 'URL de imagen requerida',
           received: req.body
         });
+      }
+
+      if (!esUrlPixabay(imageUrl)) {
+        return res.status(400).json({ error: 'Solo se permiten URLs https de pixabay.com' });
       }
 
       console.log('📥 URL a descargar:', imageUrl);
@@ -308,8 +329,12 @@ module.exports = function registrar(expressApp, ctx) {
       }
 
       // Generar nombre único para la imagen
-      const extension = imageUrl.split('.').pop().split('?')[0] || 'jpg';
-      const filename = `pixabay_${imageId || Date.now()}_${crypto.randomBytes(4).toString('hex')}.${extension}`;
+      // La extensión sale de la URL: se limita a una lista fija y el id a
+      // letras/números para que el nombre no pueda escapar de la carpeta.
+      const extCrudo = path.extname(new URL(imageUrl).pathname).slice(1).toLowerCase();
+      const extension = EXTENSIONES_PIXABAY.has(extCrudo) ? extCrudo : 'jpg';
+      const idSeguro = String(imageId || Date.now()).replace(/[^A-Za-z0-9_-]/g, '');
+      const filename = `pixabay_${idSeguro || Date.now()}_${crypto.randomBytes(4).toString('hex')}.${extension}`;
       const filepath = path.join(pixabayFolder, filename);
 
       console.log('💾 Guardando como:', filename);
@@ -317,7 +342,7 @@ module.exports = function registrar(expressApp, ctx) {
 
       // Descargar usando https/http nativo de Node.js
       const downloadPromise = new Promise((resolve, reject) => {
-        const protocol = imageUrl.startsWith('https') ? https : http;
+        const protocol = https;
 
         const downloadFile = (url) => {
           console.log('⬇️  Descargando desde:', url);
@@ -334,9 +359,14 @@ module.exports = function registrar(expressApp, ctx) {
 
             // Manejar redirecciones
             if (response.statusCode === 301 || response.statusCode === 302 || response.statusCode === 307) {
-              const redirectUrl = response.headers.location;
+              let redirectUrl;
+              try { redirectUrl = new URL(response.headers.location, url).toString(); } catch { redirectUrl = ''; }
               console.log('↪️  Redirigiendo a:', redirectUrl);
               response.resume(); // Consumir response antes de nueva petición
+              if (!esUrlPixabay(redirectUrl)) {
+                reject(new Error('Redirección a un dominio no permitido'));
+                return;
+              }
               downloadFile(redirectUrl); // Recursión para seguir redirección
               return;
             }
@@ -419,3 +449,5 @@ module.exports = function registrar(expressApp, ctx) {
     }
   });
 };
+
+module.exports.esUrlPixabay = esUrlPixabay;

@@ -28,10 +28,17 @@ async function extraerDirectorioDelZip(zip, prefijoZip, carpetaDestino) {
   const entradas = Object.keys(zip.files).filter(
     (nombre) => nombre.startsWith(`${prefijoZip}/`) && !zip.files[nombre].dir,
   );
+  const raiz = path.resolve(carpetaDestino);
   for (const nombre of entradas) {
     const relativo = nombre.slice(prefijoZip.length + 1);
     if (!relativo) continue;
-    const destino = path.join(carpetaDestino, relativo);
+    const destino = path.resolve(raiz, relativo);
+    // Un respaldo manipulado podría traer "../" para escribir fuera de la
+    // carpeta de datos (zip slip): se descarta cualquier entrada que escape.
+    if (destino !== raiz && !destino.startsWith(raiz + path.sep)) {
+      console.warn(`⚠️ [Backup] Entrada ignorada por ruta insegura: ${nombre}`);
+      continue;
+    }
     fs.mkdirSync(path.dirname(destino), {recursive: true});
     const contenido = await zip.files[nombre].async("nodebuffer");
     fs.writeFileSync(destino, contenido);
@@ -133,12 +140,21 @@ function registrar({writeLog, obtenerRutaBase, getMainWindow, getProyectorWindow
         await extraerDirectorioDelZip(zip, "multimedia", path.join(rutaBase, "public", "multimedia"));
       }
       const dbBuffer = await dbEntry.async("nodebuffer");
+      if (dbBuffer.length < 100 || dbBuffer.subarray(0, 15).toString("latin1") !== "SQLite format 3") {
+        return {ok: false, error: "El respaldo no contiene una base de datos válida."};
+      }
 
       // Ahora sí, la única parte que de verdad necesita la DB cerrada: cerrar,
       // sobrescribir el archivo y reabrir. Es prácticamente instantáneo, así
       // que la ventana en la que la conexión no existe es mínima.
       cerrarDB?.();
       fs.mkdirSync(path.dirname(dbPath), {recursive: true});
+      // Copia de seguridad de la base actual por si el respaldo elegido no era el correcto.
+      try {
+        if (fs.existsSync(dbPath)) fs.copyFileSync(dbPath, `${dbPath}.antes-de-restaurar`);
+      } catch (e) {
+        writeLog?.(`⚠️ [Backup] No se pudo copiar la base actual antes de restaurar: ${e.message}`);
+      }
       fs.writeFileSync(dbPath, dbBuffer);
       reabrirDB?.();
 
@@ -164,4 +180,4 @@ function registrar({writeLog, obtenerRutaBase, getMainWindow, getProyectorWindow
   });
 }
 
-module.exports = {registrar};
+module.exports = {registrar, extraerDirectorioDelZip};

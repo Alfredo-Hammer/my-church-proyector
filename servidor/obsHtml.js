@@ -1,6 +1,58 @@
 // Páginas HTML de los overlays para OBS (/obs y /obs/tercio-inferior) y plantillas del Tercio Inferior.
 // (Separado de main.js.)
 
+// Letra con formato (ver src/utils/textoRico.js): marcado → HTML + texto plano.
+// Se escribe autocontenida porque su código se inserta tal cual en la página
+// del overlay (con .toString()) y además se prueba desde el servidor.
+function ricoMarcado(marcado) {
+  var esc = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  var ALIN = {l: 'left', r: 'right', j: 'justify', c: 'center'};
+  var salida = [];
+  var plano = [];
+  String(marcado).split('\n').forEach(function (linea) {
+    var align = 'center';
+    var i = 0;
+    var pre = /^\[:([lrjc])\]/.exec(linea);
+    if (pre) { align = ALIN[pre[1]]; i = pre[0].length; }
+    var b = false, it = false, u = false, color = null, buf = '', html = '', texto = '';
+    var volcar = function () {
+      if (!buf) return;
+      var estilo = '';
+      if (b) estilo += 'font-weight:900;-webkit-text-stroke:.025em currentColor;';
+      if (it) estilo += 'font-style:italic;';
+      if (u) estilo += 'text-decoration:underline;text-underline-offset:.12em;';
+      if (color) estilo += 'color:' + color + ';';
+      html += estilo ? '<span style="' + estilo + '">' + esc(buf) + '</span>' : esc(buf);
+      texto += buf;
+      buf = '';
+    };
+    while (i < linea.length) {
+      var ch = linea.charAt(i);
+      if (ch === '\\' && i + 1 < linea.length) { buf += linea.charAt(i + 1); i += 2; continue; }
+      if (ch === '[') {
+        var m = /^\[(\/?)(b|i|u|c)(?:=(#[0-9a-fA-F]{3,6}))?\]/.exec(linea.slice(i));
+        if (m) {
+          volcar();
+          var cierra = m[1] === '/';
+          var clave = m[2].toLowerCase();
+          if (clave === 'c') color = cierra ? null : (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(m[3] || '') ? m[3] : null);
+          else if (clave === 'b') b = !cierra;
+          else if (clave === 'i') it = !cierra;
+          else u = !cierra;
+          i += m[0].length;
+          continue;
+        }
+      }
+      buf += ch;
+      i += 1;
+    }
+    volcar();
+    plano.push(texto);
+    if (html) salida.push('<span style="display:block;text-align:' + align + '">' + html + '</span>');
+  });
+  return {html: salida.join(''), plano: plano.join('\n')};
+}
+
 // ── Genera el HTML del overlay OBS ────────────────────────────────────────
 function generarObsHtml() {
   return `<!DOCTYPE html>
@@ -188,6 +240,8 @@ function timerColor(s,fin){
   return'#6366f1';
 }
 function esc(t){return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function escA(t){return esc(t).replace(/"/g,'&quot;')}
+${ricoMarcado.toString()}
 let starfieldBuilt=false;
 function buildStarfield(){
   if(starfieldBuilt)return;
@@ -307,9 +361,9 @@ function actualizarFondo(fondo){
     return;
   }
   if(fondo.tipo==='video'){
-    fondoMedia.innerHTML='<video src="'+url+'" autoplay loop muted playsinline></video>';
+    fondoMedia.innerHTML='<video src="'+escA(url)+'" autoplay loop muted playsinline></video>';
   } else {
-    fondoMedia.innerHTML='<img src="'+url+'" alt="">';
+    fondoMedia.innerHTML='<img src="'+escA(url)+'" alt="">';
   }
   fondoMedia.classList.add('show');
   fondoOverlay.classList.add('show');
@@ -352,7 +406,7 @@ function actualizarMedia(media){
     const src=vid
       ?('https://www.youtube.com/embed/'+vid+'?autoplay=1&mute=1&loop=1&playlist='+vid+'&controls=0&modestbranding=1&rel=0&enablejsapi=1')
       :url;
-    mediaContent.innerHTML='<iframe src="'+src+'" allow="autoplay; encrypted-media" allowfullscreen></iframe>';
+    mediaContent.innerHTML='<iframe src="'+escA(src)+'" allow="autoplay; encrypted-media" allowfullscreen></iframe>';
     mediaElRef=mediaContent.querySelector('iframe');
     if(mediaElRef){
       mediaElRef.addEventListener('load',function(){
@@ -363,10 +417,10 @@ function actualizarMedia(media){
       });
     }
   } else if(tipo==='video'){
-    mediaContent.innerHTML='<video src="'+url+'" autoplay loop muted playsinline></video>';
+    mediaContent.innerHTML='<video src="'+escA(url)+'" autoplay loop muted playsinline></video>';
     mediaElRef=mediaContent.querySelector('video');
   } else {
-    mediaContent.innerHTML='<img src="'+url+'" alt="">';
+    mediaContent.innerHTML='<img src="'+escA(url)+'" alt="">';
     mediaElRef=null;
   }
   mediaContent.classList.add('show');
@@ -485,7 +539,10 @@ function render(d){
     const num=d.numero?'<span>'+esc(d.numero)+'</span>':'';
     const sep=(libro&&num)?'<span class="ref-sep">·</span>':'';
     const refHtml=(libro||num)?'<div class="ref">'+libro+sep+num+'</div>':'';
-    html=refHtml+'<div class="parrafo">'+esc(d.parrafo).replace(/\\n/g,'<br>')+'</div>';
+    // Letra con formato: solo si corresponde exactamente a este texto
+    const rico=d.parrafoFormato?ricoMarcado(d.parrafoFormato):null;
+    const cuerpo=(rico&&rico.plano===d.parrafo&&rico.html)?rico.html:esc(d.parrafo).replace(/\\n/g,'<br>');
+    html=refHtml+'<div class="parrafo">'+cuerpo+'</div>';
   }
   content.innerHTML=html;
   wrap.classList.add('show');
@@ -783,4 +840,4 @@ setInterval(poll,500);poll();
 </html>`;
 }
 
-module.exports = { generarObsHtml, TERCIO_DISENOS, generarTercioInferiorHtml };
+module.exports = { generarObsHtml, ricoMarcado, TERCIO_DISENOS, generarTercioInferiorHtml };

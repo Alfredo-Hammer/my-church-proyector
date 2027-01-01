@@ -259,6 +259,9 @@ const Proyector = () => {
 
   // ── Estado de contenido ────────────────────────────────────────────────────
   const [parrafo, setParrafo] = useState("");
+  // Letra con formato de la diapositiva actual de un himno ("" si no tiene). Solo
+  // se usa si coincide con `parrafo` (ver utils/textoRico.formatoValido).
+  const [parrafoFormato, setParrafoFormato] = useState("");
   const [titulo, setTitulo] = useState("");
   const [numero, setNumero] = useState("");
   const [showContent, setShowContent] = useState(true);
@@ -304,15 +307,11 @@ const Proyector = () => {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  useLayoutEffect(() => {
-    if (!textoDividir) {
-      setPartes([]);
-      setParteIdx(0);
-      return;
-    }
-    const med = medidorLejosRef.current;
-    let nuevas = [textoDividir.texto];
-    if (lejosActivo && med) {
+  // En cuántas partes se vería un texto en esta pantalla con la letra mínima
+  const dividirComoSeVe = useCallback(
+    (texto) => {
+      const med = medidorLejosRef.current;
+      if (!lejosActivo || !med) return [texto];
       const minPx = (lejosMinimo / 100) * window.innerHeight;
       const altoUtil = window.innerHeight * MODO_LEJOS_ALTO_UTIL;
       med.style.fontSize = `${minPx}px`;
@@ -320,27 +319,51 @@ const Proyector = () => {
         med.textContent = s;
         return med.scrollHeight <= altoUtil;
       };
-      nuevas = dividirTextoEnPartes(textoDividir.texto, cabe);
+      const resultado = dividirTextoEnPartes(texto, cabe);
       med.textContent = "";
+      return resultado;
+    },
+    [lejosActivo, lejosMinimo],
+  );
+
+  // La app móvil pregunta cómo se dividirían versículos antes de proyectarlos
+  const handleDividirTextos = useCallback(
+    (_, {id, textos}) => {
+      window.electron?.responderDivision?.({id, partes: textos.map(dividirComoSeVe)});
+    },
+    [dividirComoSeVe],
+  );
+  useIpcListener("dividir-textos", handleDividirTextos);
+
+  useLayoutEffect(() => {
+    if (!textoDividir) {
+      setPartes([]);
+      setParteIdx(0);
+      return;
     }
+    const nuevas = dividirComoSeVe(textoDividir.texto);
     const esNuevo = ultimoIdDivididoRef.current !== textoDividir.id;
     ultimoIdDivididoRef.current = textoDividir.id;
     setPartes(nuevas);
     setParteIdx((prev) =>
       esNuevo
-        ? textoDividir.ultima ? nuevas.length - 1 : 0
+        ? textoDividir.ultima ? nuevas.length - 1 : Math.min(textoDividir.parte, nuevas.length) - 1
         : Math.min(prev, nuevas.length - 1),
     );
-  }, [textoDividir, lejosActivo, lejosMinimo, tamVentana]);
+  }, [textoDividir, dividirComoSeVe, tamVentana]);
 
   // Mostrar la parte actual y avisar al proceso principal (flechas / móvil)
   useEffect(() => {
     if (textoDividir && partes.length) {
       setParrafo(partes[Math.min(parteIdx, partes.length - 1)]);
     }
+    const idx = Math.min(parteIdx, Math.max(0, partes.length - 1));
     window.electron?.reportarPartes?.({
-      parte: partes.length ? parteIdx + 1 : 1,
+      parte: partes.length ? idx + 1 : 1,
       total: partes.length || 1,
+      texto: (textoDividir && partes[idx]) || "",
+      textos: textoDividir && partes.length > 1 ? partes : [],
+      referencia: textoDividir?.referencia || "",
     });
   }, [partes, parteIdx, textoDividir]);
 
@@ -400,9 +423,11 @@ const Proyector = () => {
     if (!tituloMostradoRef.current) {
       tituloMostradoRef.current = true;
       setParrafo(data.titulo); // título como párrafo en la primera proyección
+      setParrafoFormato("");
       setTitulo("");
     } else {
       setParrafo(data.parrafo);
+      setParrafoFormato(data.parrafoFormato || "");
       setTitulo("");
     }
     setNumero(data.numero);
@@ -429,7 +454,9 @@ const Proyector = () => {
         setTextoDividir({
           texto: p || "No disponible",
           ultima: parteInicial === "ultima",
+          parte: Number(parteInicial) >= 1 ? Math.floor(Number(parteInicial)) : 1,
           id: `${t}-${n}-${Date.now()}`,
+          referencia: `${t} ${n}`,
         });
         setNumero("");
       } else {
@@ -894,6 +921,7 @@ const Proyector = () => {
                   <PlantillaGSAP
                     titulo={titulo?.trim() || ""}
                     texto={parrafo}
+                    formato={parrafoFormato}
                     plantillaId={gsapGlobal.plantillaId}
                     config={gsapGlobal.config || {}}
                     configuracion={configuracion}
@@ -903,6 +931,7 @@ const Proyector = () => {
                 <ModernTextDisplay
                   titulo={titulo}
                   parrafo={parrafo}
+                  formato={parrafoFormato}
                   configuracion={configuracion}
                   mostrarTitulo={mostrarTituloHimno}
                 />

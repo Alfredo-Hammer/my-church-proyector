@@ -7,14 +7,30 @@ const {
   eliminarHimno,
 } = require("../db");
 
+// `letra_formato`: un arreglo con un marcado (o null) por párrafo, igual de largo que `letra`.
+function formatoAJson(formato) {
+  if (!Array.isArray(formato) || !formato.some((f) => typeof f === 'string' && f)) return null;
+  return JSON.stringify(formato.map((f) => (typeof f === 'string' && f ? f : null)));
+}
+
+function formatoDesdeJson(texto) {
+  try {
+    const f = JSON.parse(texto || 'null');
+    return Array.isArray(f) ? f : null;
+  } catch {
+    return null;
+  }
+}
+
 function registrar() {
   ipcMain.handle("agregar-himno", async (event, nuevoHimno) => {
     try {
-      const { numero, titulo, letra, favorito, fuente } = nuevoHimno;
+      const { numero, titulo, letra, letraFormato, favorito, fuente } = nuevoHimno;
       const id = await crearHimno({
         numero,
         titulo,
         letra: JSON.stringify(letra),
+        letra_formato: formatoAJson(letraFormato),
         favorito: favorito ? 1 : 0,
         fuente: fuente || 'personal',
       });
@@ -31,6 +47,7 @@ function registrar() {
       return himnos.map(himno => ({
         ...himno,
         letra: JSON.parse(himno.letra || '[]'),
+        letraFormato: formatoDesdeJson(himno.letra_formato),
         favorito: Boolean(himno.favorito)
       }));
     } catch (error) {
@@ -48,6 +65,7 @@ function registrar() {
       return {
         ...himno,
         letra: JSON.parse(himno.letra || '[]'),
+        letraFormato: formatoDesdeJson(himno.letra_formato),
         favorito: Boolean(himno.favorito)
       };
     } catch (error) {
@@ -63,6 +81,8 @@ function registrar() {
         numero,
         titulo,
         letra: JSON.stringify(letra),
+        // undefined = no tocar el formato guardado; null = quitarlo
+        letra_formato: himno.letraFormato === undefined ? undefined : formatoAJson(himno.letraFormato),
         favorito: himno.favorito ? 1 : 0,
         fuente: fuente || 'personal',
       });

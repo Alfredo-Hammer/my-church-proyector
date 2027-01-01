@@ -244,3 +244,79 @@ body {
 .plg-texto {
   white-space: pre-line;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   SISTEMA DE DISEÑO BASE (interfaz de control — no aplica al proyector)
+   Oscuro y neutro, con un solo acento. El color de cada sección vive solo en
+   el ícono del menú lateral; el resto de la interfaz usa estos tokens.
+   Valores como "R G B" para poder usar opacidad: bg-gv-panel/60.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root {
+  --gv-fondo: 8 12 20;            /* fondo de página */
+  --gv-panel: 15 23 42;           /* tarjetas y paneles (se usa con /50–/60) */
+  --gv-elevado: 30 41 59;         /* campos, chips, superficies sobre un panel */
+  --gv-linea: 30 41 59;           /* bordes de tarjetas */
+  --gv-linea-fuerte: 51 65 85;    /* bordes de campos y botones */
+  --gv-texto: 241 245 249;        /* texto principal */
+  --gv-suave: 148 163 184;        /* texto secundario */
+  --gv-tenue: 100 116 139;        /* ayudas y datos de apoyo */
+  --gv-acento: 79 70 229;         /* acción principal */
+  --gv-acento-hover: 99 102 241;
+  --gv-ok: 52 211 153;            /* solo para estados: activo, listo */
+  --gv-aviso: 251 191 36;         /* solo para estados: atención */
+  --gv-error: 248 113 113;        /* solo para estados: error, eliminar */
+}
+
+/* Interfaz de control: Inter con un poco menos de espaciado (como recomienda
+   su diseñador) para que el texto ocupe lo mismo que antes con Arial. */
+.font-ui {
+  letter-spacing: -0.006em;
+  font-feature-settings: "kern", "calt";
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  /* Tarjeta y su título */
+  .gv-card {
+    @apply rounded-xl border border-gv-linea bg-gv-panel/60 p-4;
+  }
+  .gv-card-titulo {
+    @apply flex items-center gap-2 text-sm font-semibold text-gv-texto;
+  }
+  .gv-icono-caja {
+    @apply flex size-7 shrink-0 items-center justify-center rounded-lg bg-white/5 text-gv-suave;
+  }
+
+  /* Texto */
+  .gv-etiqueta {
+    @apply text-[11px] font-medium text-gv-suave;
+  }
+  .gv-ayuda {
+    @apply text-[11px] leading-relaxed text-gv-tenue;
+  }
+  .gv-chip {
+    @apply inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gv-suave;
+  }
+  .gv-codigo {
+    @apply break-all rounded-lg border border-gv-linea-fuerte bg-gv-fondo/70 px-3 py-2 font-mono text-xs text-gv-texto;
+  }
+
+  /* Botones: uno principal (acento) y uno neutro */
+  .gv-btn {
+    @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .gv-btn-primario {
+    @apply border-transparent bg-gv-acento text-white hover:bg-gv-acento-hover;
+  }
+  .gv-btn-suave {
+    @apply border-white/10 bg-white/5 text-gv-texto hover:bg-white/10;
+  }
+  .gv-btn-icono {
+    @apply inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-gv-suave transition-colors hover:bg-white/10 hover:text-gv-texto;
+  }
+
+  /* Campos de formulario */
+  .gv-input {
+    @apply w-full rounded-lg border border-gv-linea-fuerte bg-gv-elevado/60 px-3 py-2 text-sm text-gv-texto placeholder-gv-tenue focus:border-gv-acento focus:outline-none focus:ring-2 focus:ring-gv-acento/40;
+  }
+}

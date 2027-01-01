@@ -1,6 +1,7 @@
 import {Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {AnimatePresence, LazyMotion, domAnimation, m} from "framer-motion";
 import {calcularEscalaFuente, CLASS_PX, calcularAjusteTexto} from "../utils/pantallaScale";
+import {estiloDeTramo, formatoValido, palabrasDeTramo, parsearMarcado} from "../utils/textoRico";
 
 function parseLines(text) {
   if (!text) return [[""]];
@@ -8,6 +9,32 @@ function parseLines(text) {
   return lines.length
     ? lines.map((l) => l.trim().split(/\s+/).filter(Boolean))
     : [[""]];
+}
+
+// Letra con formato: cada línea trae su alineación y cada palabra uno o más
+// tramos con su estilo (una palabra puede mezclar estilos: "[b]Gl[/b]oria").
+function parseLinesRicas(marcado) {
+  return parsearMarcado(marcado)
+    .filter((l) => l.runs.length > 0)
+    .map((linea) => {
+      const palabras = [];
+      let actual = [];
+      for (const run of linea.runs) {
+        for (const trozo of palabrasDeTramo(run.text)) {
+          if (!trozo.trim()) {
+            if (actual.length) palabras.push(actual);
+            actual = [];
+            // el espacio que sigue a una palabra subrayada también se subraya
+            if (run.u && palabras.length) palabras[palabras.length - 1].subrayaEspacio = true;
+          } else {
+            actual.push({t: trozo, estilo: estiloDeTramo(run)});
+          }
+        }
+      }
+      if (actual.length) palabras.push(actual);
+      return {align: linea.align, palabras};
+    })
+    .filter((l) => l.palabras.length > 0);
 }
 
 // Espacio extra entre palabras. Era 0.28em (≈ doble espacio), que gastaba
@@ -36,6 +63,7 @@ const ModernTextDisplay = ({
   numero,
   configuracion,
   mostrarTitulo = true,
+  formato = "",
 }) => {
   const measureRef = useRef(null);
   const measureTituloRef = useRef(null);
@@ -43,18 +71,18 @@ const ModernTextDisplay = ({
   const [tituloFontSizePx, setTituloFontSizePx] = useState(null);
 
   // ── Texto visible + clave de animación ──────────────────────────────────
-  const [display, setDisplay] = useState({parrafo, titulo});
+  const [display, setDisplay] = useState({parrafo, titulo, formato});
   const [animKey, setAnimKey] = useState(0);
   const lastChange = useRef(Date.now());
 
   useEffect(() => {
-    if (parrafo === display.parrafo && titulo === display.titulo) return;
+    if (parrafo === display.parrafo && titulo === display.titulo && formato === display.formato) return;
     const now = Date.now();
     const elapsed = now - lastChange.current;
     lastChange.current = now;
-    setDisplay({parrafo, titulo});
+    setDisplay({parrafo, titulo, formato});
     if (elapsed >= 700) setAnimKey((k) => k + 1);
-  }, [parrafo, titulo]);
+  }, [parrafo, titulo, formato]);
 
   // ── Tamaño configurado (dispara recálculo) ───────────────────────────────
   const tamañoParrafo = useMemo(
@@ -134,8 +162,18 @@ const ModernTextDisplay = ({
   }, []);
 
   // ── Render ───────────────────────────────────────────────────────────────
-  const lines = useMemo(() => parseLines(display.parrafo), [display.parrafo]);
-  const wordCount = lines.reduce((s, l) => s + l.length, 0);
+  // Un solo formato de líneas para los dos casos: {align, palabras: [[{t, estilo}]]}
+  const lines = useMemo(() => {
+    if (formatoValido(display.formato, display.parrafo)) {
+      const ricas = parseLinesRicas(display.formato);
+      if (ricas.length) return ricas;
+    }
+    return parseLines(display.parrafo).map((palabras) => ({
+      align: null,
+      palabras: palabras.map((w) => [{t: w, estilo: null}]),
+    }));
+  }, [display.parrafo, display.formato]);
+  const wordCount = lines.reduce((s, l) => s + l.palabras.length, 0);
   const stagger = Math.min(0.055, 0.85 / Math.max(wordCount, 1));
   const wVariants = useMemo(() => wordVariants(stagger), [stagger]);
 
@@ -229,20 +267,31 @@ const ModernTextDisplay = ({
                 exit="exit"
                 style={{display: "block"}}
               >
-                {lines.map((lineWords, li) => (
-                  <span key={`line-${li}`} style={{display: "block"}}>
-                    {lineWords.map((word) => {
+                {lines.map((linea, li) => (
+                  <span
+                    key={`line-${li}`}
+                    style={{display: "block", ...(linea.align ? {textAlign: linea.align} : {})}}
+                  >
+                    {linea.palabras.map((segmentos) => {
                       const wordPos = wordIdx++;
                       return (
-                        <Fragment key={`word-${wordPos}-${word.slice(0, 5)}`}>
+                        <Fragment key={`word-${wordPos}-${segmentos[0].t.slice(0, 5)}`}>
                           <m.span
                             custom={wordPos}
                             variants={wVariants}
                             style={{display: "inline-block"}}
                           >
-                            {word}
+                            {segmentos.map((seg, k) => (
+                              <span key={`seg-${k}`} style={seg.estilo || undefined}>
+                                {seg.t}
+                              </span>
+                            ))}
                           </m.span>
-                          {" "}
+                          {segmentos.subrayaEspacio ? (
+                            <span style={{textDecoration: "underline", textUnderlineOffset: "0.12em"}}>{" "}</span>
+                          ) : (
+                            " "
+                          )}
                         </Fragment>
                       );
                     })}

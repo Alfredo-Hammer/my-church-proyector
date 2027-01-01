@@ -100,8 +100,17 @@ function registrar({
   });
 
   // Enlace externo
+  // Solo web: shell.openExternal con otros esquemas (file:, smb:, ms-msdt:,
+  // etc.) puede ejecutar programas o abrir archivos locales.
   ipcMain.handle('abrir-enlace-externo', async (event, url) => {
-    shell.openExternal(url);
+    try {
+      const u = new URL(String(url));
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+      await shell.openExternal(u.toString());
+      return true;
+    } catch {
+      return false;
+    }
   });
 
   // Info de monitores conectados — usado por el asistente de configuración

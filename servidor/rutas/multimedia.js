@@ -351,7 +351,9 @@ module.exports = function registrar(expressApp, ctx) {
     }
   });
 
-  // Endpoint para servir archivos con corrección de extensión
+  // Respaldo para cuando falla la dirección normal de un archivo. Queda abierto en
+  // la red sin PIN, así que exige el nombre completo: aceptar solo el comienzo
+  // permitía bajar archivos probando letras.
   expressApp.get('/multimedia-fixed/:filename', (req, res) => {
     const filename = req.params.filename;
 
@@ -362,11 +364,9 @@ module.exports = function registrar(expressApp, ctx) {
       if (fs.existsSync(dir)) {
         const archivos = fs.readdirSync(dir);
 
-        let archivo;
-        for (const f of archivos) {
-          if (f === filename) { archivo = f; break; }
-          if (!archivo && f.startsWith(filename)) archivo = f;
-        }
+        // normalize: macOS puede guardar los acentos descompuestos
+        const buscado = filename.normalize('NFC');
+        const archivo = archivos.find((f) => f.normalize('NFC') === buscado);
 
         if (archivo) {
           const rutaCompleta = path.join(dir, archivo);

@@ -112,6 +112,7 @@ contextBridge.exposeInMainWorld("electron", {
   obtenerPartes: () => ipcRenderer.invoke("proyector-obtener-partes"),
   // Usado por la ventana del proyector para avisar {parte, total}
   reportarPartes: (info) => ipcRenderer.send("proyector-partes", info),
+  responderDivision: (respuesta) => ipcRenderer.send("proyector-division", respuesta),
 
   // Temporizador dedicado (sin animaciones de himno)
   proyectarTemporizador: (data) => ipcRenderer.send("proyectar-temporizador", data),
@@ -203,6 +204,7 @@ contextBridge.exposeInMainWorld("electron", {
       "control-biblia-preview", // ✨ Vista previa (móvil) para mostrar anterior/actual/siguiente
       "proyector-partes", // modo lejos: {parte,total} hacia la ventana principal
       "cambiar-parte", // modo lejos: ±1 hacia el proyector
+      "dividir-textos", // modo lejos: la app móvil pregunta cómo se dividiría
 
       // Actualización automática
       "update-checking",
@@ -257,6 +259,7 @@ contextBridge.exposeInMainWorld("electron", {
       "control-biblia-preview",
       "proyector-partes", // modo lejos: {parte,total} hacia la ventana principal
       "cambiar-parte", // modo lejos: ±1 hacia el proyector
+      "dividir-textos", // modo lejos: la app móvil pregunta cómo se dividiría
 
       // Actualización automática
       "update-checking",
@@ -299,6 +302,7 @@ contextBridge.exposeInMainWorld("electron", {
       "control-biblia-preview", // ✨ Vista previa (móvil) para mostrar anterior/actual/siguiente
       "proyector-partes", // modo lejos: {parte,total} hacia la ventana principal
       "cambiar-parte", // modo lejos: ±1 hacia el proyector
+      "dividir-textos", // modo lejos: la app móvil pregunta cómo se dividiría
 
       // Actualización automática
       "update-checking",

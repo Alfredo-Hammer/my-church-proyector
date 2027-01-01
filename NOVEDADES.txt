@@ -1,3 +1,31 @@
+Version 0.5.4
+
+Nuevas funciones
+- Himnos: editor de letra con negrita, cursiva, subrayado, color y
+  alineacion
+- Multimedia: vista nueva con reproductor grande y reproduccion
+  automatica de la siguiente pista
+- App movil 1.2.0: muestra lo que se esta proyectando, pantalla de
+  inicio nueva y busqueda por cita (juan 3 16)
+- App movil: navegacion mas clara en Himnos y Biblia. Los versiculos y
+  estrofas divididos se ven como en la compu, y en la Biblia se puede
+  deslizar por todo el capitulo
+
+Mejoras
+- Servidor/OBS y configuracion inicial con un diseno mas sobrio
+- Los himnos corregidos en la compu tambien salen corregidos en el celular
+
+Seguridad y correcciones
+- Restaurar un respaldo ya no puede escribir fuera de la carpeta de la
+  app, y guarda una copia de los datos actuales
+- Servidor local y descarga de imagenes mejor protegidos
+- Reiniciar GloryView ya no cierra OBS ni el navegador
+- Agregar un enlace en Multimedia ya no muestra un error falso
+- Los videos e imagenes del Orden de Servicio se proyectan bien desde el
+  celular
+
+Para ver los cambios en el celular, actualice tambien la app movil.
+
 Version 0.5.3
 
 Correcciones

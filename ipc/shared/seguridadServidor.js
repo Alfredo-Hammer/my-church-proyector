@@ -56,6 +56,17 @@ const esLoopback = (req) => {
 
 const coincide = (lista, ruta) => lista.some((re) => re.test(ruta));
 
+// Header Host sin el puerto. Se aceptan "localhost" y cualquier IP escrita
+// directamente (también la que ve el emulador de Android, 10.0.2.2): DNS
+// rebinding siempre llega con un NOMBRE de dominio en el Host, nunca con una IP.
+// Vacío (HTTP/1.0) se acepta: un navegador siempre lo manda.
+const hostEsLocal = (hostHeader) => {
+  const h = String(hostHeader || "").trim().toLowerCase();
+  if (!h) return true;
+  const nombre = h.startsWith("[") ? h.slice(0, h.indexOf("]") + 1) : h.split(":")[0];
+  return nombre === "localhost" || nombre.startsWith("[") || /^\d{1,3}(\.\d{1,3}){3}$/.test(nombre);
+};
+
 function crearSeguridadServidor({ rutaArchivoPin, log = () => {} }) {
   let pinActual = null;
   // exigir=false: compatibilidad con APKs viejos que no mandan PIN (la iglesia
@@ -167,6 +178,13 @@ function crearSeguridadServidor({ rutaArchivoPin, log = () => {} }) {
     const esLectura = metodo === "GET" || metodo === "HEAD" || metodo === "OPTIONS";
 
     if (esLoopback(req)) {
+      // DNS rebinding: una web puede hacer que su dominio apunte a 127.0.0.1 y
+      // así leer /api/* (incluido el PIN). El navegador igual manda el dominio
+      // en el header Host, así que se rechaza todo lo que no sea la propia PC.
+      if (!hostEsLocal(req.get("host"))) {
+        log(`🚫 [Seguridad] Host no permitido desde loopback: ${req.get("host")} ${metodo} ${ruta}`);
+        return res.status(403).json({ ok: false, error: "Host no permitido" });
+      }
       const origin = req.get("origin");
       if (!esLectura && origin && !ORIGENES_PERMITIDOS.has(origin)) {
         log(`🚫 [Seguridad] Escritura bloqueada desde origen ajeno: ${origin} ${metodo} ${ruta}`);
